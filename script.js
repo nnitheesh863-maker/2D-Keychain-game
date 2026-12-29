@@ -450,17 +450,20 @@
   const LEVELS = [
     {
       id: 'lvl-1',
-      name: 'First Link',
-      par: 14,
-      hint: 'Use WASD or Arrow keys to collect the Gold Key and unlock the Gold Gate.',
+      name: 'First Link (Tutorial)',
+      par: 18,
+      hint: 'Move with WASD/Arrows: 1) Collect Gold Key  2) Unlock Gold Gate  3) Collect Teal Key  4) Reach EXIT.',
+      keyDependencies: {
+        teal: ['gold']
+      },
       grid: [
-        '#########',
-        '#P..#..X#',
-        '#.#.#.#G#',
-        '#...g...#',
-        '#.#####.#',
-        '#.......#',
-        '#########'
+        '###########',
+        '#P..g#...X#',
+        '#.##.#.#T##',
+        '#....G.t..#',
+        '#.###.#####',
+        '#.........#',
+        '###########'
       ]
     },
     {
@@ -1438,12 +1441,19 @@
 
       // Portal arch icon
       ctx.beginPath();
-      ctx.arc(cx, cy + ts * 0.04, ts * 0.22, Math.PI, 0);
-      ctx.lineTo(cx + ts * 0.22, cy + ts * 0.24);
-      ctx.lineTo(cx - ts * 0.22, cy + ts * 0.24);
+      ctx.arc(cx, cy - ts * 0.02, ts * 0.2, Math.PI, 0);
+      ctx.lineTo(cx + ts * 0.2, cy + ts * 0.16);
+      ctx.lineTo(cx - ts * 0.2, cy + ts * 0.16);
       ctx.closePath();
       ctx.fillStyle = unlocked ? '#4fd19d' : 'rgba(212, 166, 86, 0.45)';
       ctx.fill();
+
+      // Clear EXIT label
+      ctx.font = `800 ${Math.max(8, Math.round(ts * 0.17))}px "Segoe UI", system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = unlocked ? '#aef7da' : '#e8c987';
+      ctx.fillText('EXIT', cx, cy + ts * 0.31);
       ctx.restore();
     }
 

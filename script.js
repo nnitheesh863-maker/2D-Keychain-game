@@ -1376,12 +1376,13 @@
     }
 
     computeGridLayout(rows, cols) {
-      const padX = CONFIG.BOARD_PADDING;
-      const padTop = 22;
-      const padBottom = 52;
-      const availW = Math.max(160, this.width - padX * 2);
-      const availH = Math.max(160, this.height - padTop - padBottom);
-      const tileSize = Math.floor(Utils.clamp(Math.min(availW / cols, availH / rows), 24, 66));
+      const compact = this.width < 520 || this.height < 420;
+      const padX = compact ? 14 : CONFIG.BOARD_PADDING;
+      const padTop = compact ? 12 : 22;
+      const padBottom = compact ? 16 : 52;
+      const availW = Math.max(140, this.width - padX * 2);
+      const availH = Math.max(140, this.height - padTop - padBottom);
+      const tileSize = Math.floor(Utils.clamp(Math.min(availW / cols, availH / rows), 18, 66));
       const boardW = tileSize * cols;
       const boardH = tileSize * rows;
 
@@ -2112,6 +2113,7 @@
       this.canvas = canvas;
       this.cb = callbacks;
       this.keysDown = new Set();
+      this.touchDirs = new Set();
       this.pointerDir = null;
       this.activePointerId = null;
       this.controlScheme = 'both';
@@ -2130,6 +2132,31 @@
       window.addEventListener('keydown', this._onKeyDown);
       window.addEventListener('keyup', this._onKeyUp);
       window.addEventListener('blur', this._onBlur);
+      this._bindTouchDpad();
+    }
+
+    _bindTouchDpad() {
+      const dpad = document.getElementById('touchControls');
+      if (!dpad) return;
+      const buttons = dpad.querySelectorAll('.dpad-btn[data-dir]');
+      buttons.forEach((btn) => {
+        const dir = btn.dataset.dir;
+        const press = (ev) => {
+          ev.preventDefault();
+          this.touchDirs.add(dir);
+          btn.classList.add('is-pressed');
+          this.cb.onPointerStart();
+        };
+        const release = (ev) => {
+          if (ev) ev.preventDefault();
+          this.touchDirs.delete(dir);
+          btn.classList.remove('is-pressed');
+        };
+        btn.addEventListener('pointerdown', press);
+        btn.addEventListener('pointerup', release);
+        btn.addEventListener('pointercancel', release);
+        btn.addEventListener('pointerleave', release);
+      });
     }
 
     _getCanvasPoint(ev) {
@@ -2185,8 +2212,10 @@
 
     clearHeldKeys() {
       this.keysDown.clear();
+      this.touchDirs.clear();
       this.pointerDir = null;
       this.activePointerId = null;
+      document.querySelectorAll('.dpad-btn.is-pressed').forEach((b) => b.classList.remove('is-pressed'));
     }
 
     getMovementVector(playerX, playerY) {
@@ -2195,10 +2224,10 @@
       const allowWasd = this.controlScheme === 'both' || this.controlScheme === 'wasd';
       const allowArrows = this.controlScheme === 'both' || this.controlScheme === 'arrows';
 
-      if ((allowWasd && this.keysDown.has('w')) || (allowArrows && this.keysDown.has('arrowup'))) y -= 1;
-      if ((allowWasd && this.keysDown.has('s')) || (allowArrows && this.keysDown.has('arrowdown'))) y += 1;
-      if ((allowWasd && this.keysDown.has('a')) || (allowArrows && this.keysDown.has('arrowleft'))) x -= 1;
-      if ((allowWasd && this.keysDown.has('d')) || (allowArrows && this.keysDown.has('arrowright'))) x += 1;
+      if ((allowWasd && this.keysDown.has('w')) || (allowArrows && this.keysDown.has('arrowup')) || this.touchDirs.has('up')) y -= 1;
+      if ((allowWasd && this.keysDown.has('s')) || (allowArrows && this.keysDown.has('arrowdown')) || this.touchDirs.has('down')) y += 1;
+      if ((allowWasd && this.keysDown.has('a')) || (allowArrows && this.keysDown.has('arrowleft')) || this.touchDirs.has('left')) x -= 1;
+      if ((allowWasd && this.keysDown.has('d')) || (allowArrows && this.keysDown.has('arrowright')) || this.touchDirs.has('right')) x += 1;
 
       if (x === 0 && y === 0 && this.pointerDir) {
         const dx = this.pointerDir.x - playerX;

@@ -698,8 +698,37 @@
       return this.keysOnFloor.find((k) => !k.collected && k.r === r && k.c === c) || null;
     }
 
+    areAllDependenciesSatisfied() {
+      const deps = this.level.keyDependencies || {};
+      for (const [keyId, reqs] of Object.entries(deps)) {
+        if (this.collectedKeys.has(keyId)) {
+          for (const reqId of reqs) {
+            if (!this.collectedKeys.has(reqId)) return false;
+          }
+        }
+      }
+      return true;
+    }
+
+    getRemainingObjectives() {
+      const uncollectedKeys = this.keysOnFloor.filter((k) => !k.collected).length;
+      const lockedGates = this.gates.filter((g) => !g.unlocked).length;
+      return {
+        uncollectedKeys,
+        lockedGates,
+        totalRemaining: uncollectedKeys + lockedGates
+      };
+    }
+
+    validateExitObjectives() {
+      const allKeysCollected = this.keysOnFloor.every((k) => k.collected);
+      const allGatesUnlocked = this.gates.every((g) => g.unlocked);
+      const depsValid = this.areAllDependenciesSatisfied();
+      return allKeysCollected && allGatesUnlocked && depsValid;
+    }
+
     isExitUnlocked() {
-      return this.gates.every((g) => g.unlocked);
+      return this.validateExitObjectives();
     }
 
     isTileSolid(r, c) {
@@ -729,7 +758,9 @@
     tryPushCrate(crate, dr, dc, playerTile) {
       const nr = crate.r + dr;
       const nc = crate.c + dc;
-      if (!this.canCrateOccupy(nr, nc)) return false;
+      if (!this.canCrateOccupy(nr, nc)) {
+        return { ok: false, blocked: true, crate };
+      }
       this.pushHistory(playerTile);
       crate.r = nr;
       crate.c = nc;
@@ -741,8 +772,21 @@
     tryUnlockGate(gate, playerTile) {
       if (gate.unlocked) return { ok: false };
       const missingPrereqs = this.getMissingPrerequisites(gate.id);
-      if (!this.collectedKeys.has(gate.id) || missingPrereqs.length > 0) {
-        return { ok: false, missingKeyId: gate.id, missingPrereqs };
+      if (missingPrereqs.length > 0) {
+        return {
+          ok: false,
+          reason: 'missing_prereq',
+          missingKeyId: gate.id,
+          missingPrereqs
+        };
+      }
+      if (!this.collectedKeys.has(gate.id)) {
+        return {
+          ok: false,
+          reason: 'missing_key',
+          missingKeyId: gate.id,
+          missingPrereqs: []
+        };
       }
       this.pushHistory(playerTile);
       gate.unlocked = true;
@@ -913,6 +957,9 @@
             if (pushed && pushed.ok) {
               this.pushCooldown = CONFIG.PUSH_COOLDOWN;
               callbacks.onCratePushed(pushed);
+            } else if (pushed && pushed.blocked && this.bumpCooldown <= 0) {
+              this.bumpCooldown = 0.85;
+              callbacks.onCrateBlocked(targetR, targetC);
             }
           } else {
             const gate = engine.getGateAt(targetR, targetC);
@@ -923,7 +970,7 @@
                 callbacks.onGateUnlocked(gate, unlocked.exitUnlocked);
               } else if (unlocked.missingKeyId && this.bumpCooldown <= 0) {
                 this.bumpCooldown = 0.85;
-                callbacks.onGateLocked(unlocked.missingKeyId, targetR, targetC);
+                callbacks.onGateLocked(unlocked, targetR, targetC);
               }
             } else if (
               targetR >= 0 && targetR < engine.rows &&
@@ -1408,7 +1455,8 @@
         crate.drawR = Utils.lerp(crate.drawR, crate.r, speed);
         crate.drawC = Utils.lerp(crate.drawC, crate.c, speed);
 
-        const x = layout.originX + crate.drawC * ts + 4;
+        const shake = this._getTileShakeOffset(crate.r, crate.c);
+        const x = layout.originX + crate.drawC * ts + 4 + shake;
         const y = layout.originY + crate.drawR * ts + 4;
         const s = ts - 8;
 
@@ -1446,7 +1494,8 @@
         if (k.collected) continue;
         const missing = engine.getMissingPrerequisites(k.id);
         const isLocked = missing.length > 0;
-        const cx = layout.originX + (k.c + 0.5) * ts;
+        const shake = this._getTileShakeOffset(k.r, k.c);
+        const cx = layout.originX + (k.c + 0.5) * ts + shake;
         const cy = layout.originY + (k.r + 0.5) * ts + (isLocked ? 0 : bob);
         const style = KEY_STYLES[k.id];
 
@@ -2420,7 +2469,8 @@
           this.lastBlockedWarnTime = now;
           const reqLabels = res.missing.map((id) => KEY_STYLES[id].label).join(' & ');
           this.sound.invalid();
-          this.ui.showToast(`${KEY_STYLES[res.keyObj.id].label} Key sealed — collect ${reqLabels} first!`);
+          this.renderer.triggerTileShake(r, c);
+          this.ui.showToast(`Wrong order — collect ${reqLabels} Key before ${KEY_STYLES[res.keyObj.id].label}!`);
         }
         return null;
       }
@@ -2539,6 +2589,11 @@
             this.ui.updateHUD(this.engine, this.storage.getScore());
             this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
           },
+          onCrateBlocked: (r, c) => {
+            this.sound.invalid();
+            this.renderer.triggerTileShake(r, c);
+            this.ui.showToast('Crate blocked — cannot push further!');
+          },
           onGateUnlocked: (gate, exitUnlocked) => {
             const style = KEY_STYLES[gate.id];
             const gx = layout.originX + (gate.c + 0.5) * layout.tileSize;
@@ -2549,14 +2604,19 @@
             }
             this.particles.spawnBurst(gx, gy, style.light, 18);
             this.particles.spawnRipple(gx, gy, style.mid, layout.tileSize);
-            this.ui.showToast(exitUnlocked ? 'Exit Portal Unsealed!' : `${style.label} Gate Unlocked!`);
+            this.ui.showToast(exitUnlocked ? 'All objectives complete — Exit Unsealed!' : `${style.label} Gate Unlocked!`);
             this.ui.updateHUD(this.engine, this.storage.getScore());
             this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
           },
-          onGateLocked: (missingKeyId, r, c) => {
+          onGateLocked: (info, r, c) => {
             this.sound.invalid();
             this.renderer.triggerTileShake(r, c);
-            this.ui.showToast(`Locked — need the ${KEY_STYLES[missingKeyId].label} Key!`);
+            if (info.reason === 'missing_prereq' && info.missingPrereqs.length > 0) {
+              const reqNames = info.missingPrereqs.map((id) => KEY_STYLES[id].label).join(' & ');
+              this.ui.showToast(`Dependency locked — collect ${reqNames} Key first!`);
+            } else {
+              this.ui.showToast(`Locked — need the ${KEY_STYLES[info.missingKeyId].label} Key!`);
+            }
           },
           onBarrierLocked: (r, c) => {
             this.sound.invalid();
@@ -2566,7 +2626,12 @@
           onExitSealed: (r, c) => {
             this.sound.invalid();
             this.renderer.triggerTileShake(r, c);
-            this.ui.showToast('Exit sealed — unlock all color gates first!');
+            const rem = this.engine.getRemainingObjectives();
+            const parts = [];
+            if (rem.uncollectedKeys > 0) parts.push(`${rem.uncollectedKeys} key${rem.uncollectedKeys > 1 ? 's' : ''}`);
+            if (rem.lockedGates > 0) parts.push(`${rem.lockedGates} gate${rem.lockedGates > 1 ? 's' : ''}`);
+            const detail = parts.length > 0 ? parts.join(' & ') : 'all objectives';
+            this.ui.showToast(`Exit sealed — ${detail} remaining!`);
           }
         });
       } else if (this.player.initialized && !this.engine.completed) {

@@ -35,9 +35,22 @@
       </div>
 
       <div class="hud__group hud__group--stats">
-        <div class="stat" title="Keys locked onto matching rings">
-          <span class="stat__label">LOCKED</span>
-          <span id="hudMatched" class="stat__value">0/1</span>
+        <div class="stat stat--progress" title="Keys locked onto matching rings">
+          <div class="stat__row">
+            <span class="stat__label">PROGRESS</span>
+            <span id="hudMatched" class="stat__value">0/1</span>
+          </div>
+          <div class="progress-track" aria-hidden="true">
+            <div id="hudProgressFill" class="progress-track__fill"></div>
+          </div>
+        </div>
+        <div class="stat stat--score" title="Total vault score">
+          <span class="stat__label">SCORE</span>
+          <span id="hudScore" class="stat__value">0</span>
+        </div>
+        <div class="stat" title="Level elapsed time">
+          <span class="stat__label">TIME</span>
+          <span id="hudTimer" class="stat__value">00:00</span>
         </div>
         <div class="stat" title="Moves used this level">
           <span class="stat__label">MOVES</span>
@@ -89,19 +102,74 @@
       </div>
     </header>
 
-    <!-- Main Interactive Canvas Stage -->
-    <main id="stage" class="stage">
-      <canvas id="gameCanvas" class="canvas" aria-label="Key Chain puzzle board" role="img">
-        Your browser does not support HTML5 Canvas. Please use a modern browser to play Key Chain.
-      </canvas>
+    <!-- Main Gameplay Workspace: Puzzle Arena + Escape-Room Tray -->
+    <main id="gameplayWorkspace" class="workspace">
+      <section id="stage" class="stage" aria-label="Puzzle Arena">
+        <canvas id="gameCanvas" class="canvas" aria-label="Key Chain puzzle board" role="img">
+          Your browser does not support HTML5 Canvas. Please use a modern browser to play Key Chain.
+        </canvas>
 
-      <!-- Floating Feedback Toast -->
-      <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+        <!-- Floating Feedback Toast -->
+        <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
-      <!-- Subtle Gameplay Cue -->
-      <div id="hintBar" class="hint-bar" aria-live="polite">
-        Drag or tap a key to slide it along a chain into an empty ring.
-      </div>
+        <!-- Subtle Gameplay Cue -->
+        <div id="hintBar" class="hint-bar" aria-live="polite">
+          Drag or tap a key to slide it along a chain into an empty ring.
+        </div>
+      </section>
+
+      <!-- Escape-Room Side/Bottom Panel: Locked Exit, Key Collection & Player Area -->
+      <aside id="arenaPanel" class="arena-panel" aria-label="Player Inventory and Vault Exit">
+        <!-- Locked Exit Gate -->
+        <section id="exitGate" class="vault-module exit-gate" aria-live="polite">
+          <div class="vault-module__head">
+            <span class="vault-module__title">Vault Exit</span>
+            <span id="exitStatusBadge" class="exit-badge">SEALED</span>
+          </div>
+          <div class="exit-gate__body">
+            <div class="exit-door" aria-hidden="true">
+              <svg viewBox="0 0 64 56">
+                <path d="M12 52V24a20 20 0 0 1 40 0v28" fill="none" stroke="currentColor" stroke-width="2.6"/>
+                <rect x="8" y="50" width="48" height="4" rx="2" fill="currentColor" opacity="0.45"/>
+                <circle cx="32" cy="28" r="7" fill="none" stroke="currentColor" stroke-width="2.2"/>
+                <path d="M32 35v8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <div class="exit-gate__info">
+              <p id="exitGateDesc" class="exit-gate__desc">Lock all relic keys to unseal the chamber door.</p>
+              <div id="exitSealPins" class="exit-pins" aria-label="Exit seal pins">
+                <!-- Populated dynamically by script.js -->
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Key Collection & Inventory -->
+        <section class="vault-module inventory-module" aria-label="Key Collection and Inventory">
+          <div class="vault-module__head">
+            <span class="vault-module__title">Key Collection</span>
+            <span id="inventoryCount" class="vault-module__meta">0/1</span>
+          </div>
+          <div id="keyInventoryList" class="inventory-grid" role="list">
+            <!-- Populated dynamically by script.js -->
+          </div>
+        </section>
+
+        <!-- Player Area (Active Selection & Chain Status) -->
+        <section id="playerArea" class="vault-module player-area" aria-live="polite">
+          <div class="vault-module__head">
+            <span class="vault-module__title">Player Area</span>
+            <span id="playerMoveCap" class="vault-module__meta">Ready</span>
+          </div>
+          <div class="player-slot">
+            <div id="playerActiveIcon" class="player-slot__icon" aria-hidden="true">—</div>
+            <div class="player-slot__details">
+              <span id="playerActiveName" class="player-slot__name">No Key Held</span>
+              <span id="playerActiveHint" class="player-slot__hint">Tap a key on the chain or in your collection</span>
+            </div>
+          </div>
+        </section>
+      </aside>
     </main>
 
     <!-- Overlay: Title / Main Menu -->

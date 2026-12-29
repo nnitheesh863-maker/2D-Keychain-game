@@ -68,6 +68,19 @@
       if (moves <= par) return 3;
       if (moves <= Math.ceil(par * 1.5)) return 2;
       return 1;
+    },
+    /** Formats seconds as MM:SS */
+    formatTime(totalSeconds) {
+      const secs = Math.max(0, Math.floor(totalSeconds));
+      const m = Math.floor(secs / 60);
+      const s = secs % 60;
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    },
+    /** Computes level score from par efficiency and speed */
+    computeScore(moves, par, elapsedSeconds) {
+      const parBonus = Math.max(0, par - moves) * 100;
+      const timePenalty = Math.min(250, Math.floor(elapsedSeconds * 2));
+      return Math.max(150, 500 + parBonus - timePenalty);
     }
   };
 
@@ -83,6 +96,7 @@
     _defaultState() {
       return {
         unlockedIndex: 0,
+        totalScore: 0,
         muted: false,
         particlesEnabled: true,
         hintsEnabled: true,
@@ -140,8 +154,19 @@
       this._save();
     }
 
+    getScore() {
+      return this.data.totalScore || 0;
+    }
+
+    addScore(points) {
+      this.data.totalScore = (this.data.totalScore || 0) + Math.max(0, Math.round(points));
+      this._save();
+      return this.data.totalScore;
+    }
+
     resetProgress() {
       this.data.unlockedIndex = 0;
+      this.data.totalScore = 0;
       this.data.records = {};
       this._save();
     }
@@ -1281,10 +1306,26 @@
         levelNum: document.getElementById('hudLevelNum'),
         levelName: document.getElementById('hudLevelName'),
         matched: document.getElementById('hudMatched'),
+        progressFill: document.getElementById('hudProgressFill'),
+        score: document.getElementById('hudScore'),
+        timer: document.getElementById('hudTimer'),
         moves: document.getElementById('hudMoves'),
         par: document.getElementById('hudPar'),
         btnUndo: document.getElementById('btnUndo'),
         btnMute: document.getElementById('btnMute')
+      };
+
+      this.arena = {
+        exitGate: document.getElementById('exitGate'),
+        exitBadge: document.getElementById('exitStatusBadge'),
+        exitDesc: document.getElementById('exitGateDesc'),
+        exitPins: document.getElementById('exitSealPins'),
+        invCount: document.getElementById('inventoryCount'),
+        invList: document.getElementById('keyInventoryList'),
+        playerCap: document.getElementById('playerMoveCap'),
+        playerIcon: document.getElementById('playerActiveIcon'),
+        playerName: document.getElementById('playerActiveName'),
+        playerHint: document.getElementById('playerActiveHint')
       };
 
       this.complete = {
@@ -1365,15 +1406,113 @@
       btn.textContent = confirming ? 'Confirm?' : 'Reset';
     }
 
-    updateHUD(engine) {
+    updateHUD(engine, score = null) {
       const { matched, totalTargets } = engine.getMatchProgress();
+      const pct = totalTargets > 0 ? Math.round((matched / totalTargets) * 100) : 0;
       this.hud.levelNum.textContent = `LVL ${engine.levelIndex + 1}`;
       this.hud.levelName.textContent = engine.level.name;
       this.hud.matched.textContent = `${matched}/${totalTargets}`;
+      this.hud.progressFill.style.width = `${pct}%`;
+      if (score !== null) {
+        this.hud.score.textContent = String(score);
+      }
       this.hud.moves.textContent = String(engine.moves);
       this.hud.par.textContent = String(engine.level.par);
       this.hud.btnUndo.disabled = !engine.canUndo();
       this.hintBar.textContent = engine.level.hint || 'Drag or tap a key to slide it along a chain.';
+    }
+
+    updateTimer(seconds) {
+      this.hud.timer.textContent = Utils.formatTime(seconds);
+    }
+
+    updateArenaPanel(engine, selectedNode, onSelectKeyNode) {
+      const { matched, totalTargets } = engine.getMatchProgress();
+      const isUnlocked = engine.completed || (totalTargets > 0 && matched === totalTargets);
+
+      // 1. Locked Exit Gate & Seal Pins
+      this.arena.exitGate.classList.toggle('is-unlocked', isUnlocked);
+      this.arena.exitBadge.textContent = isUnlocked ? 'UNLOCKED' : 'SEALED';
+      this.arena.exitDesc.textContent = isUnlocked
+        ? 'All seals aligned. Chamber vault is open!'
+        : `Align ${totalTargets - matched} more ${totalTargets - matched === 1 ? 'key' : 'keys'} to unseal the exit.`;
+
+      this.arena.exitPins.innerHTML = '';
+      engine.level.nodes.forEach((node, idx) => {
+        if (!node.target) return;
+        const style = KEY_STYLES[node.target];
+        const lit = engine.keys[idx] === node.target;
+        const pin = document.createElement('span');
+        pin.className = `exit-pin${lit ? ' is-lit' : ''}`;
+        pin.title = `${style.label} Lock: ${lit ? 'Unlocked' : 'Sealed'}`;
+        if (lit) {
+          pin.style.backgroundColor = style.mid;
+          pin.style.borderColor = style.light;
+          pin.style.boxShadow = `0 0 10px ${style.glow}`;
+        } else {
+          pin.style.borderColor = style.mid;
+        }
+        this.arena.exitPins.appendChild(pin);
+      });
+
+      // 2. Key Collection & Inventory
+      this.arena.invCount.textContent = `${matched}/${totalTargets}`;
+      this.arena.invList.innerHTML = '';
+
+      const symbolGlyph = {
+        circle: '●',
+        diamond: '◆',
+        triangle: '▲',
+        square: '■'
+      };
+
+      for (let i = 0; i < engine.keys.length; i++) {
+        const keyId = engine.keys[i];
+        if (!keyId) continue;
+        const style = KEY_STYLES[keyId];
+        const isMatched = engine.level.nodes[i].target === keyId;
+        const isSelected = selectedNode === i;
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `inv-key${isMatched ? ' is-locked' : ''}${isSelected ? ' is-selected' : ''}`;
+        btn.setAttribute('role', 'listitem');
+        btn.innerHTML = `
+          <span class="inv-key__swatch" style="background: linear-gradient(135deg, ${style.light}, ${style.mid}); box-shadow: 0 0 8px ${style.glow};">${symbolGlyph[style.symbol] || '●'}</span>
+          <span class="inv-key__info">
+            <span class="inv-key__name">${style.label} Key</span>
+            <span class="inv-key__state">${isMatched ? 'Locked ✓' : isSelected ? 'Held' : 'On Chain'}</span>
+          </span>
+        `;
+        btn.addEventListener('click', () => onSelectKeyNode(i));
+        this.arena.invList.appendChild(btn);
+      }
+
+      // 3. Player Area (Active Selection)
+      const heldKeyId = selectedNode !== -1 ? engine.keys[selectedNode] : null;
+      if (heldKeyId && KEY_STYLES[heldKeyId]) {
+        const style = KEY_STYLES[heldKeyId];
+        const validMoves = engine.getValidTargets(selectedNode).length;
+        this.arena.playerCap.textContent = `${validMoves} ${validMoves === 1 ? 'link' : 'links'}`;
+        this.arena.playerIcon.textContent = symbolGlyph[style.symbol] || '●';
+        this.arena.playerIcon.style.background = `linear-gradient(135deg, ${style.light}, ${style.mid})`;
+        this.arena.playerIcon.style.color = '#0b0e14';
+        this.arena.playerIcon.style.borderColor = style.light;
+        this.arena.playerName.textContent = `${style.label} Relic Key`;
+        this.arena.playerHint.textContent = validMoves > 0
+          ? 'Tap a highlighted empty ring to slide'
+          : 'No open adjacent rings — move another key first';
+      } else {
+        this.arena.playerCap.textContent = isUnlocked ? 'Cleared' : 'Ready';
+        this.arena.playerIcon.textContent = '—';
+        this.arena.playerIcon.style.background = '';
+        this.arena.playerIcon.style.color = '';
+        this.arena.playerIcon.style.borderColor = '';
+        this.arena.playerName.textContent = isUnlocked ? 'Chamber Unsealed' : 'No Key Held';
+        this.arena.playerHint.textContent = isUnlocked
+          ? 'Proceeding to next chamber...'
+          : 'Tap a key on the chain or in your collection';
+      }
     }
 
     setMuted(muted) {
@@ -1462,6 +1601,8 @@
       this.dragPos = null;
       this.slideAnim = null;
       this.winTimer = null;
+      this.elapsedSeconds = 0;
+      this.lastDisplayedSec = -1;
       this.lastTimestamp = 0;
 
       this._bindControls();
@@ -1474,7 +1615,9 @@
         particlesEnabled: this.storage.areParticlesEnabled(),
         hintsEnabled: this.storage.areHintsEnabled()
       });
-      this.ui.updateHUD(this.engine);
+      this.ui.updateHUD(this.engine, this.storage.getScore());
+      this.ui.updateTimer(0);
+      this.ui.updateArenaPanel(this.engine, this.selectedNode, (idx) => this._selectKeyFromInventory(idx));
       this.ui.setScreen('title');
       this.resetConfirmTimer = null;
 
@@ -1512,6 +1655,18 @@
       this.dragNode = -1;
       this.dragPos = null;
       this.canvas.style.cursor = 'default';
+      if (this.ui) {
+        this.ui.updateArenaPanel(this.engine, this.selectedNode, (idx) => this._selectKeyFromInventory(idx));
+      }
+    }
+
+    _selectKeyFromInventory(nodeIdx) {
+      if (this.screen !== 'playing' || this.engine.completed) return;
+      if (!this.engine.keys[nodeIdx]) return;
+      this.sound.unlock();
+      this.selectedNode = nodeIdx;
+      this.sound.pickup();
+      this.ui.updateArenaPanel(this.engine, this.selectedNode, (idx) => this._selectKeyFromInventory(idx));
     }
 
     startLevel(index) {
@@ -1522,8 +1677,11 @@
       this.engine.loadLevel(index);
       this.particles.clear();
       this.slideAnim = null;
+      this.elapsedSeconds = 0;
+      this.lastDisplayedSec = 0;
       this._clearSelection();
-      this.ui.updateHUD(this.engine);
+      this.ui.updateHUD(this.engine, this.storage.getScore());
+      this.ui.updateTimer(0);
       this._goTo('playing');
     }
 
@@ -1541,7 +1699,7 @@
         this.sound.click();
         this.slideAnim = null;
         this._clearSelection();
-        this.ui.updateHUD(this.engine);
+        this.ui.updateHUD(this.engine, this.storage.getScore());
       }
     }
 
@@ -1594,7 +1752,10 @@
       this.ui.setResetConfirmState(false);
       this.storage.resetProgress();
       this.engine.loadLevel(0);
-      this.ui.updateHUD(this.engine);
+      this.elapsedSeconds = 0;
+      this.ui.updateHUD(this.engine, this.storage.getScore());
+      this.ui.updateTimer(0);
+      this.ui.updateArenaPanel(this.engine, -1, (idx) => this._selectKeyFromInventory(idx));
       this.sound.click();
       this.ui.showToast('Progress reset');
     }
@@ -1745,6 +1906,7 @@
         this.dragPos = { x, y };
         this.canvas.style.cursor = 'grabbing';
         this.sound.pickup();
+        this.ui.updateArenaPanel(this.engine, this.selectedNode, (i) => this._selectKeyFromInventory(i));
       } else {
         this._clearSelection();
       }
@@ -1805,10 +1967,15 @@
         this.particles.spawnRipple(targetPos.x, targetPos.y, 'rgba(248, 223, 162, 0.7)', this.renderer.nodeRadius * 1.45);
       }
 
-      this.ui.updateHUD(this.engine);
+      this.ui.updateHUD(this.engine, this.storage.getScore());
+      this.ui.updateArenaPanel(this.engine, this.selectedNode, (idx) => this._selectKeyFromInventory(idx));
 
       if (result.isSolved) {
         const stars = Utils.computeStars(this.engine.moves, this.engine.level.par);
+        const earnedPoints = Utils.computeScore(this.engine.moves, this.engine.level.par, this.elapsedSeconds);
+        const totalScore = this.storage.addScore(earnedPoints);
+        this.ui.updateHUD(this.engine, totalScore);
+
         const record = this.storage.recordCompletion(
           this.engine.level.id,
           this.engine.levelIndex,
@@ -1879,6 +2046,15 @@
         this.slideAnim.elapsed += dt;
         if (this.slideAnim.elapsed >= this.slideAnim.duration) {
           this.slideAnim = null;
+        }
+      }
+
+      if (this.screen === 'playing' && !this.ui.getOpenModal() && !this.engine.completed) {
+        this.elapsedSeconds += dt;
+        const wholeSec = Math.floor(this.elapsedSeconds);
+        if (wholeSec !== this.lastDisplayedSec) {
+          this.lastDisplayedSec = wholeSec;
+          this.ui.updateTimer(wholeSec);
         }
       }
 

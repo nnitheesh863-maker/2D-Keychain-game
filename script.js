@@ -87,6 +87,7 @@
         unlockedIndex: 0,
         totalScore: 0,
         muted: false,
+        volume: 0.75,
         particlesEnabled: true,
         hintsEnabled: true,
         records: {}
@@ -122,6 +123,15 @@
 
     setMuted(muted) {
       this.data.muted = Boolean(muted);
+      this._save();
+    }
+
+    getVolume() {
+      return typeof this.data.volume === 'number' ? Utils.clamp(this.data.volume, 0, 1) : 0.75;
+    }
+
+    setVolume(vol) {
+      this.data.volume = Utils.clamp(vol, 0, 1);
       this._save();
     }
 
@@ -188,12 +198,19 @@
   }
 
   /* ------------------------------------------------------------------------
-     4. SoundEngine (Zero-dependency Web Audio API synthesizer)
+     4. SoundEngine (Web Audio API: Ambient Vault Music + Procedural SFX)
      ------------------------------------------------------------------------ */
   class SoundEngine {
-    constructor(muted = false) {
+    constructor(muted = false, volume = 0.75) {
       this.muted = muted;
+      this.volume = Utils.clamp(volume, 0, 1);
       this.ctx = null;
+      this.masterGain = null;
+      this.sfxGain = null;
+      this.musicGain = null;
+      this.musicTimer = null;
+      this.musicStep = 0;
+      this.musicPlaying = false;
     }
 
     unlock() {
@@ -201,23 +218,96 @@
         if (this.ctx.state === 'suspended') {
           this.ctx.resume().catch(() => {});
         }
+        this._startMusicLoop();
         return;
       }
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       try {
         this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.sfxGain = this.ctx.createGain();
+        this.musicGain = this.ctx.createGain();
+
+        this.masterGain.gain.value = this.muted ? 0 : this.volume;
+        this.sfxGain.gain.value = 0.9;
+        this.musicGain.gain.value = 0.28;
+
+        this.sfxGain.connect(this.masterGain);
+        this.musicGain.connect(this.masterGain);
+        this.masterGain.connect(this.ctx.destination);
+
+        this._startMusicLoop();
       } catch {
         this.ctx = null;
       }
     }
 
+    _syncMasterGain() {
+      if (!this.ctx || !this.masterGain) return;
+      const target = this.muted ? 0 : this.volume;
+      this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.03);
+    }
+
     setMuted(muted) {
       this.muted = Boolean(muted);
+      this._syncMasterGain();
+    }
+
+    setVolume(vol) {
+      this.volume = Utils.clamp(vol, 0, 1);
+      this._syncMasterGain();
+    }
+
+    _startMusicLoop() {
+      if (this.musicPlaying || !this.ctx) return;
+      this.musicPlaying = true;
+      // Mysterious D-minor / Dorian escape-room arpeggio & warm pad
+      const motif = [293.66, 349.23, 440.0, 523.25, 440.0, 392.0, 329.63, 293.66];
+      const bass = [146.83, 146.83, 130.81, 130.81, 116.54, 116.54, 130.81, 146.83];
+
+      const scheduleNote = () => {
+        if (!this.ctx || this.ctx.state !== 'running') return;
+        const idx = this.musicStep % motif.length;
+        const now = this.ctx.currentTime;
+
+        // Soft bell chime
+        const osc = this.ctx.createOscillator();
+        const amp = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(motif[idx], now);
+        amp.gain.setValueAtTime(0.0001, now);
+        amp.gain.linearRampToValueAtTime(0.075, now + 0.06);
+        amp.gain.exponentialRampToValueAtTime(0.0001, now + 0.95);
+        osc.connect(amp);
+        amp.connect(this.musicGain);
+        osc.start(now);
+        osc.stop(now + 1.0);
+
+        // Deep ambient drone on every 2nd beat
+        if (idx % 2 === 0) {
+          const pad = this.ctx.createOscillator();
+          const padAmp = this.ctx.createGain();
+          pad.type = 'triangle';
+          pad.frequency.setValueAtTime(bass[idx], now);
+          padAmp.gain.setValueAtTime(0.0001, now);
+          padAmp.gain.linearRampToValueAtTime(0.055, now + 0.35);
+          padAmp.gain.exponentialRampToValueAtTime(0.0001, now + 1.65);
+          pad.connect(padAmp);
+          padAmp.connect(this.musicGain);
+          pad.start(now);
+          pad.stop(now + 1.7);
+        }
+
+        this.musicStep += 1;
+      };
+
+      scheduleNote();
+      this.musicTimer = window.setInterval(scheduleNote, 780);
     }
 
     _playTone({ freq, endFreq = null, type = 'triangle', duration = 0.12, gain = 0.12, delay = 0 }) {
-      if (this.muted || !this.ctx) return;
+      if (this.muted || this.volume <= 0 || !this.ctx || !this.sfxGain) return;
       const now = this.ctx.currentTime + delay;
       const osc = this.ctx.createOscillator();
       const amp = this.ctx.createGain();
@@ -233,7 +323,7 @@
       amp.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
       osc.connect(amp);
-      amp.connect(this.ctx.destination);
+      amp.connect(this.sfxGain);
       osc.start(now);
       osc.stop(now + duration + 0.02);
     }
@@ -242,9 +332,13 @@
       this._playTone({ freq: 520, endFreq: 380, type: 'sine', duration: 0.055, gain: 0.07 });
     }
 
+    step() {
+      this._playTone({ freq: 155, endFreq: 95, type: 'triangle', duration: 0.045, gain: 0.032 });
+    }
+
     pickup() {
-      this._playTone({ freq: 640, endFreq: 960, type: 'triangle', duration: 0.11, gain: 0.09 });
-      this._playTone({ freq: 1280, endFreq: 1420, type: 'sine', duration: 0.08, gain: 0.04, delay: 0.03 });
+      this._playTone({ freq: 640, endFreq: 960, type: 'triangle', duration: 0.11, gain: 0.095 });
+      this._playTone({ freq: 1280, endFreq: 1420, type: 'sine', duration: 0.08, gain: 0.045, delay: 0.03 });
     }
 
     push() {
@@ -291,6 +385,7 @@
     constructor() {
       this.particles = [];
       this.ripples = [];
+      this.maxParticles = 140;
     }
 
     clear() {
@@ -299,8 +394,9 @@
     }
 
     spawnBurst(x, y, color, count = 14) {
-      for (let i = 0; i < count; i++) {
-        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+      const allowed = Math.min(count, Math.max(0, this.maxParticles - this.particles.length));
+      for (let i = 0; i < allowed; i++) {
+        const angle = (Math.PI * 2 * i) / Math.max(1, allowed) + (Math.random() - 0.5) * 0.4;
         const speed = 55 + Math.random() * 145;
         this.particles.push({
           x,
@@ -313,6 +409,20 @@
           color
         });
       }
+    }
+
+    spawnFootstep(x, y) {
+      if (this.particles.length >= this.maxParticles) return;
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 6,
+        y: y + 4,
+        vx: (Math.random() - 0.5) * 18,
+        vy: -8 - Math.random() * 12,
+        size: 1.8 + Math.random() * 1.4,
+        life: 0,
+        maxLife: 0.32,
+        color: 'rgba(212, 166, 86, 0.55)'
+      });
     }
 
     spawnRipple(x, y, color, maxRadius = 48) {
@@ -636,7 +746,7 @@
                 used: false
               });
             } else if (GATE_BY_CHAR[ch]) {
-              this.gates.push({ id: GATE_BY_CHAR[ch], r, c, unlocked: false });
+              this.gates.push({ id: GATE_BY_CHAR[ch], r, c, unlocked: false, openAnim: 0 });
             } else if (ch === 'B') {
               this.crates.push({ r, c, drawR: r, drawC: c });
             }
@@ -1154,6 +1264,7 @@
       this.time = 0;
       this.layout = { originX: 0, originY: 0, tileSize: 48, cols: 9, rows: 7 };
       this.tileFeedback = new Map(); // "r,c" -> { timer, duration }
+      this.exitOpenAnim = 0;
       this.ambientRings = this._createAmbientRings();
       this.ambientMotes = this._createAmbientMotes();
       this.floatingKeys = this._createFloatingKeys();
@@ -1257,6 +1368,7 @@
       if (!engine) return;
 
       const layout = this.computeGridLayout(engine.rows, engine.cols);
+      this._updateDoorTransitions(dt, engine);
       this._drawBoardFrame(ctx, layout);
       this._drawTiles(ctx, layout, engine);
       this._drawCrates(ctx, dt, layout, engine);
@@ -1266,6 +1378,19 @@
       if (state.player && state.player.initialized && !state.isMenuScreen) {
         this._drawPlayer(ctx, state.player, engine.activeKeyId);
       }
+    }
+
+    _updateDoorTransitions(dt, engine) {
+      const rate = 1 - Math.exp(-9 * dt);
+      for (const gate of engine.gates) {
+        if (typeof gate.openAnim !== 'number') gate.openAnim = gate.unlocked ? 1 : 0;
+        const target = gate.unlocked ? 1 : 0;
+        gate.openAnim = Utils.lerp(gate.openAnim, target, rate);
+        if (Math.abs(gate.openAnim - target) < 0.005) gate.openAnim = target;
+      }
+      const exitTarget = engine.isExitUnlocked() ? 1 : 0;
+      this.exitOpenAnim = Utils.lerp(this.exitOpenAnim, exitTarget, rate);
+      if (Math.abs(this.exitOpenAnim - exitTarget) < 0.005) this.exitOpenAnim = exitTarget;
     }
 
     _drawAmbientBackdrop(ctx, isMenuScreen = false) {
@@ -1532,20 +1657,23 @@
       const style = KEY_STYLES[gate.id];
       const cx = x + ts * 0.5;
       const cy = y + ts * 0.5;
+      const openAmt = typeof gate.openAnim === 'number' ? gate.openAnim : (gate.unlocked ? 1 : 0);
 
       ctx.save();
-      if (gate.unlocked) {
-        // Open archway outline
-        ctx.strokeStyle = style.mid;
-        ctx.globalAlpha = 0.35;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(x + 4, y + 4, ts - 8, ts - 8);
+      // Open archway floor trim
+      ctx.strokeStyle = style.mid;
+      ctx.globalAlpha = 0.25 + openAmt * 0.2;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 4, y + 4, ts - 8, ts - 8);
+      ctx.globalAlpha = 1;
+
+      if (openAmt >= 0.98) {
         ctx.restore();
         return;
       }
 
       // Subtle ready-to-unlock aura when player carries matching key
-      if (hasMatchingKey) {
+      if (!gate.unlocked && hasMatchingKey) {
         const pulse = 0.5 + 0.5 * Math.sin(this.time * 5.5);
         const aura = ctx.createRadialGradient(cx, cy, 4, cx, cy, ts * 0.68);
         aura.addColorStop(0, style.glow);
@@ -1556,19 +1684,37 @@
         ctx.globalAlpha = 1;
       }
 
-      // Locked color-coded vault gate
+      // Sliding double-door panels that retract smoothly outward on unlock
+      const innerX = x + 3;
+      const innerY = y + 3;
+      const innerW = ts - 6;
+      const innerH = ts - 6;
+      const halfW = innerW * 0.5 * (1 - openAmt);
+
       const grad = ctx.createLinearGradient(x, y, x + ts, y + ts);
       grad.addColorStop(0, flashing ? '#5c1f1a' : style.dark);
       grad.addColorStop(1, '#0d121c');
-      ctx.fillStyle = grad;
-      this._roundRect(ctx, x + 3, y + 3, ts - 6, ts - 6, 7);
-      ctx.fill();
-      ctx.lineWidth = hasMatchingKey ? 3 : 2.5;
-      ctx.strokeStyle = flashing ? '#ffb3ab' : hasMatchingKey ? style.light : style.mid;
-      ctx.stroke();
 
-      // Emblem lock sigil in center
-      this._drawSymbol(ctx, style.symbol, cx, cy, ts * 0.2, style.light);
+      ctx.beginPath();
+      ctx.rect(innerX, innerY, innerW, innerH);
+      ctx.clip();
+
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = flashing ? '#ffb3ab' : hasMatchingKey ? style.light : style.mid;
+      ctx.lineWidth = hasMatchingKey ? 2.6 : 2.2;
+
+      // Left door leaf
+      ctx.fillRect(innerX, innerY, halfW, innerH);
+      ctx.strokeRect(innerX, innerY, halfW, innerH);
+      // Right door leaf
+      ctx.fillRect(innerX + innerW - halfW, innerY, halfW, innerH);
+      ctx.strokeRect(innerX + innerW - halfW, innerY, halfW, innerH);
+
+      // Emblem lock sigil fades/scales out as doors part
+      if (openAmt < 0.7) {
+        ctx.globalAlpha = 1 - openAmt / 0.7;
+        this._drawSymbol(ctx, style.symbol, cx, cy, ts * 0.2 * (1 - openAmt * 0.4), style.light);
+      }
       ctx.restore();
     }
 
@@ -1576,11 +1722,12 @@
       const cx = x + ts * 0.5;
       const cy = y + ts * 0.5;
       const pulse = 0.5 + 0.5 * Math.sin(this.time * 4.5);
+      const openAmt = this.exitOpenAnim;
 
       ctx.save();
-      if (unlocked) {
-        const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, ts * 0.65);
-        glow.addColorStop(0, 'rgba(79, 209, 157, 0.48)');
+      if (openAmt > 0.05) {
+        const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, ts * (0.45 + openAmt * 0.25));
+        glow.addColorStop(0, `rgba(79, 209, 157, ${0.48 * openAmt})`);
         glow.addColorStop(1, 'rgba(79, 209, 157, 0)');
         ctx.fillStyle = glow;
         ctx.fillRect(x - 6, y - 6, ts + 12, ts + 12);
@@ -1602,6 +1749,14 @@
       ctx.closePath();
       ctx.fillStyle = unlocked ? '#4fd19d' : 'rgba(212, 166, 86, 0.45)';
       ctx.fill();
+
+      // Retracting brass shutters over sealed exit portal
+      if (openAmt < 0.96) {
+        const shutterW = ts * 0.2 * (1 - openAmt);
+        ctx.fillStyle = 'rgba(18, 24, 36, 0.85)';
+        ctx.fillRect(cx - ts * 0.2, cy - ts * 0.12, shutterW, ts * 0.28);
+        ctx.fillRect(cx + ts * 0.2 - shutterW, cy - ts * 0.12, shutterW, ts * 0.28);
+      }
 
       // Clear EXIT label
       ctx.font = `800 ${Math.max(8, Math.round(ts * 0.17))}px "Segoe UI", system-ui, sans-serif`;
@@ -2009,6 +2164,8 @@
       };
       this.settingsEls = {
         sound: document.getElementById('toggleSound'),
+        volume: document.getElementById('rangeVolume'),
+        volumeVal: document.getElementById('volumeValue'),
         particles: document.getElementById('toggleParticles'),
         hints: document.getElementById('toggleHints'),
         resetBtn: document.getElementById('btnResetProgress')
@@ -2103,8 +2260,13 @@
       return null;
     }
 
-    syncSettings({ soundEnabled, particlesEnabled, hintsEnabled }) {
+    syncSettings({ soundEnabled, volume, particlesEnabled, hintsEnabled }) {
       this.settingsEls.sound.setAttribute('aria-checked', soundEnabled ? 'true' : 'false');
+      if (typeof volume === 'number' && this.settingsEls.volume) {
+        const pct = Math.round(volume * 100);
+        this.settingsEls.volume.value = String(pct);
+        this.settingsEls.volumeVal.textContent = `${pct}%`;
+      }
       this.settingsEls.particles.setAttribute('aria-checked', particlesEnabled ? 'true' : 'false');
       this.settingsEls.hints.setAttribute('aria-checked', hintsEnabled ? 'true' : 'false');
       this.app.classList.toggle('hints-hidden', !hintsEnabled);
@@ -2314,7 +2476,7 @@
   class GameApp {
     constructor() {
       this.storage = new Storage(CONFIG.STORAGE_KEY);
-      this.sound = new SoundEngine(this.storage.isMuted());
+      this.sound = new SoundEngine(this.storage.isMuted(), this.storage.getVolume());
       this.particles = new ParticleSystem();
       this.engine = new PuzzleEngine(LEVELS);
       this.player = new PlayerCharacter();
@@ -2339,11 +2501,7 @@
       this._handleResize();
 
       this.ui.setMuted(this.storage.isMuted());
-      this.ui.syncSettings({
-        soundEnabled: !this.storage.isMuted(),
-        particlesEnabled: this.storage.areParticlesEnabled(),
-        hintsEnabled: this.storage.areHintsEnabled()
-      });
+      this._syncSettingsUI();
       this.ui.updateHUD(this.engine, this.storage.getScore());
       this.ui.updateTimer(0);
       this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
@@ -2448,9 +2606,23 @@
     _syncSettingsUI() {
       this.ui.syncSettings({
         soundEnabled: !this.storage.isMuted(),
+        volume: this.storage.getVolume(),
         particlesEnabled: this.storage.areParticlesEnabled(),
         hintsEnabled: this.storage.areHintsEnabled()
       });
+    }
+
+    _setVolume(pct) {
+      this.sound.unlock();
+      const vol = Utils.clamp(pct / 100, 0, 1);
+      this.storage.setVolume(vol);
+      this.sound.setVolume(vol);
+      if (vol > 0 && this.storage.isMuted()) {
+        this.storage.setMuted(false);
+        this.sound.setMuted(false);
+        this.ui.setMuted(false);
+      }
+      this._syncSettingsUI();
     }
 
     _toggleParticles() {
@@ -2542,6 +2714,13 @@
       on('toggleParticles', () => this._toggleParticles());
       on('toggleHints', () => this._toggleHints());
       on('btnResetProgress', () => this._handleResetProgress());
+
+      const volSlider = this.ui.settingsEls.volume;
+      if (volSlider) {
+        volSlider.addEventListener('input', (ev) => {
+          this._setVolume(Number(ev.target.value));
+        });
+      }
 
       on('btnHome', () => {
         this.sound.click();
@@ -2668,6 +2847,10 @@
     _onTileStep(tile) {
       if (this.engine.completed) return;
       this.engine.moves += 1;
+      this.sound.step();
+      if (this.storage.areParticlesEnabled()) {
+        this.particles.spawnFootstep(this.player.x, this.player.y + this.player.radius * 0.5);
+      }
 
       const plateState = this.engine.recomputePlates(tile);
       if (plateState.changed) {

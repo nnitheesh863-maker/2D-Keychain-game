@@ -628,6 +628,73 @@ button:focus-visible {
   font-weight: 600;
 }
 
+.inv-key.is-dep-locked {
+  opacity: 0.62;
+  border-style: dashed;
+  border-color: rgba(224, 97, 85, 0.35);
+}
+
+.inv-key.is-dep-locked .inv-key__state {
+  color: #f49b92;
+}
+
+.inv-key.is-available {
+  border-color: rgba(212, 166, 86, 0.25);
+}
+
+.inv-key.is-available .inv-key__state {
+  color: var(--text-secondary);
+}
+
+/* Key Seal Order Strip */
+.key-order-strip {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid rgba(212, 166, 86, 0.18);
+}
+
+.order-label {
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.order-chain {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.order-node {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.68rem;
+  border: 1.5px solid;
+  background: rgba(12, 16, 24, 0.85);
+}
+
+.order-node.is-done {
+  background: rgba(79, 209, 157, 0.22);
+  box-shadow: 0 0 8px rgba(79, 209, 157, 0.35);
+}
+
+.order-arrow {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
 /* Player Area */
 .player-slot {
   display: flex;

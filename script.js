@@ -472,7 +472,10 @@
       id: 'lvl-3',
       name: 'Twin Seals',
       par: 28,
-      hint: 'Push the crate onto the plate to open the upper passage to the Teal Key.',
+      hint: 'Collect the Gold Key first to unseal the Teal Key, then push the crate onto the plate.',
+      keyDependencies: {
+        teal: ['gold']
+      },
       grid: [
         '###########',
         '#P..#..t..#',
@@ -488,7 +491,11 @@
       id: 'lvl-4',
       name: 'Triad Vault',
       par: 38,
-      hint: 'Unlock the Gold, Teal, and Coral seals in order to open the chamber exit.',
+      hint: 'Follow the key seal order: Gold unlocks Teal, and Teal unseals Coral.',
+      keyDependencies: {
+        teal: ['gold'],
+        coral: ['teal']
+      },
       grid: [
         '############',
         '#P..#c....##',
@@ -504,7 +511,12 @@
       id: 'lvl-5',
       name: 'Grand Cipher',
       par: 48,
-      hint: 'Master all four relic keys, the brass crate switch, and every lock gate.',
+      hint: 'Follow the relic seal order and use the brass crate switch to reach every chamber.',
+      keyDependencies: {
+        teal: ['gold'],
+        violet: ['teal'],
+        coral: ['violet']
+      },
       grid: [
         '#############',
         '#P..#...#..X#',
@@ -732,17 +744,51 @@
       return { ok: true, gateId: gate.id, exitUnlocked: this.isExitUnlocked() };
     }
 
+    getMissingPrerequisites(keyId) {
+      const deps = (this.level.keyDependencies && this.level.keyDependencies[keyId]) || [];
+      return deps.filter((reqId) => !this.collectedKeys.has(reqId));
+    }
+
+    getKeyAccessState(keyObj) {
+      if (keyObj.used) return 'used';
+      if (keyObj.collected) return 'collected';
+      return this.getMissingPrerequisites(keyObj.id).length > 0 ? 'locked' : 'available';
+    }
+
+    getKeyOrderChain() {
+      const deps = this.level.keyDependencies || {};
+      const keys = this.keysOnFloor.map((k) => k.id);
+      if (Object.keys(deps).length === 0 || keys.length < 2) return [];
+      // Topological sort of key IDs for clean order display
+      const ordered = [];
+      const visited = new Set();
+      const visit = (id) => {
+        if (visited.has(id)) return;
+        visited.add(id);
+        for (const req of deps[id] || []) {
+          if (keys.includes(req)) visit(req);
+        }
+        ordered.push(id);
+      };
+      keys.forEach(visit);
+      return ordered;
+    }
+
     collectKeyAt(r, c, playerTile) {
       const keyObj = this.getKeyAt(r, c);
       if (!keyObj || keyObj.collected || this.collectedKeyUids.has(keyObj.uid)) {
         return null;
+      }
+      const missing = this.getMissingPrerequisites(keyObj.id);
+      if (missing.length > 0) {
+        return { blocked: true, keyObj, missing };
       }
       this.pushHistory(playerTile);
       keyObj.collected = true;
       this.collectedKeyUids.add(keyObj.uid);
       this.collectedKeys.add(keyObj.id);
       this.activeKeyId = keyObj.id;
-      return keyObj;
+      return { blocked: false, keyObj };
     }
 
     getMatchProgress() {
@@ -1346,21 +1392,54 @@
 
       for (const k of engine.keysOnFloor) {
         if (k.collected) continue;
+        const missing = engine.getMissingPrerequisites(k.id);
+        const isLocked = missing.length > 0;
         const cx = layout.originX + (k.c + 0.5) * ts;
-        const cy = layout.originY + (k.r + 0.5) * ts + bob;
+        const cy = layout.originY + (k.r + 0.5) * ts + (isLocked ? 0 : bob);
         const style = KEY_STYLES[k.id];
 
         ctx.save();
-        const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, ts * 0.48);
-        glow.addColorStop(0, style.glow);
-        glow.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(cx, cy, ts * 0.48, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        if (isLocked) {
+          // Frosted containment seal around locked key
+          ctx.beginPath();
+          ctx.arc(cx, cy, ts * 0.36, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(10, 14, 22, 0.72)';
+          ctx.fill();
+          ctx.lineWidth = 1.8;
+          ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = 'rgba(224, 97, 85, 0.75)';
+          ctx.stroke();
+          ctx.setLineDash([]);
 
-        this._drawKeyIcon(ctx, k.id, cx, cy, ts * 0.34, -0.35 + Math.sin(this.time * 2) * 0.08, true);
+          ctx.globalAlpha = 0.42;
+          this._drawKeyIcon(ctx, k.id, cx, cy, ts * 0.28, -0.35, false);
+          ctx.globalAlpha = 1;
+
+          // Prerequisite color dot(s) on top rim of seal
+          missing.forEach((reqId, idx) => {
+            const reqStyle = KEY_STYLES[reqId];
+            if (!reqStyle) return;
+            const offset = (idx - (missing.length - 1) / 2) * 10;
+            ctx.beginPath();
+            ctx.arc(cx + offset, cy - ts * 0.34, 4.2, 0, Math.PI * 2);
+            ctx.fillStyle = reqStyle.light;
+            ctx.fill();
+            ctx.lineWidth = 1.4;
+            ctx.strokeStyle = '#090c12';
+            ctx.stroke();
+          });
+        } else {
+          const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, ts * 0.48);
+          glow.addColorStop(0, style.glow);
+          glow.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(cx, cy, ts * 0.48, 0, Math.PI * 2);
+          ctx.fill();
+
+          this._drawKeyIcon(ctx, k.id, cx, cy, ts * 0.34, -0.35 + Math.sin(this.time * 2) * 0.08, true);
+        }
+        ctx.restore();
       }
     }
 
@@ -1817,28 +1896,55 @@
         this.arena.exitPins.appendChild(pin);
       });
 
-      // 2. Key Collection & Inventory
+      // 2. Key Collection & Inventory (with dependency order & per-key state)
       this.arena.invCount.textContent = `${engine.collectedKeyUids.size}/${engine.keysOnFloor.length}`;
       this.arena.invList.innerHTML = '';
 
+      const orderChain = engine.getKeyOrderChain();
+      if (orderChain.length > 1) {
+        const orderEl = document.createElement('div');
+        orderEl.className = 'key-order-strip';
+        orderEl.setAttribute('aria-label', 'Required key collection order');
+        const nodesHtml = orderChain
+          .map((id) => {
+            const s = KEY_STYLES[id];
+            const done = engine.collectedKeys.has(id);
+            return `<span class="order-node${done ? ' is-done' : ''}" title="${s.label} Key" style="color:${s.light}; border-color:${done ? s.light : s.mid};">${s.glyph}</span>`;
+          })
+          .join('<span class="order-arrow" aria-hidden="true">→</span>');
+        orderEl.innerHTML = `<span class="order-label">Order</span><span class="order-chain">${nodesHtml}</span>`;
+        this.arena.invList.appendChild(orderEl);
+      }
+
       engine.keysOnFloor.forEach((k) => {
         const style = KEY_STYLES[k.id];
-        const gateOpened = k.used;
-        const isHeld = k.collected && !gateOpened;
+        const accessState = engine.getKeyAccessState(k);
+        const missing = engine.getMissingPrerequisites(k.id);
+        const isHeld = accessState === 'collected';
+        const isUsed = accessState === 'used';
+        const isDepLocked = accessState === 'locked';
         const isSelected = engine.activeKeyId === k.id && isHeld;
         const justCollected = justCollectedUid === k.uid;
+
+        let stateText = 'Available';
+        if (isUsed) stateText = 'Used ✓';
+        else if (isHeld) stateText = 'Collected ✓';
+        else if (isDepLocked) {
+          const reqNames = missing.map((id) => KEY_STYLES[id].label).join(' + ');
+          stateText = `Needs ${reqNames}`;
+        }
 
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.dataset.keyUid = k.uid;
-        btn.className = `inv-key${gateOpened ? ' is-locked' : isHeld ? ' is-collected' : ''}${isSelected ? ' is-selected' : ''}${justCollected ? ' is-just-collected' : ''}`;
+        btn.className = `inv-key${isUsed ? ' is-locked' : isHeld ? ' is-collected' : isDepLocked ? ' is-dep-locked' : ' is-available'}${isSelected ? ' is-selected' : ''}${justCollected ? ' is-just-collected' : ''}`;
         btn.setAttribute('role', 'listitem');
         btn.disabled = !isHeld;
         btn.innerHTML = `
-          <span class="inv-key__swatch" style="background: linear-gradient(135deg, ${style.light}, ${style.mid}); box-shadow: 0 0 8px ${style.glow};">${style.glyph}</span>
+          <span class="inv-key__swatch" style="background: linear-gradient(135deg, ${style.light}, ${style.mid}); box-shadow: 0 0 8px ${style.glow};">${isDepLocked ? '🔒' : style.glyph}</span>
           <span class="inv-key__info">
             <span class="inv-key__name">${style.label} Key</span>
-            <span class="inv-key__state">${gateOpened ? 'Used ✓' : isHeld ? 'Collected ✓' : 'In Arena'}</span>
+            <span class="inv-key__state">${stateText}</span>
           </span>
         `;
         if (isHeld) {
@@ -1955,6 +2061,7 @@
       this.resetConfirmTimer = null;
       this.elapsedSeconds = 0;
       this.lastDisplayedSec = -1;
+      this.lastBlockedWarnTime = 0;
       this.lastTimestamp = 0;
 
       this._bindControls();
@@ -2252,9 +2359,21 @@
     _collectKeyAtPosition(r, c) {
       if (this.engine.completed) return null;
       const tile = this.player.getTile(this.renderer.layout);
-      const collected = this.engine.collectKeyAt(r, c, tile);
-      if (!collected) return null;
+      const res = this.engine.collectKeyAt(r, c, tile);
+      if (!res) return null;
 
+      if (res.blocked) {
+        const now = performance.now();
+        if (now - this.lastBlockedWarnTime > 950) {
+          this.lastBlockedWarnTime = now;
+          const reqLabels = res.missing.map((id) => KEY_STYLES[id].label).join(' & ');
+          this.sound.invalid();
+          this.ui.showToast(`${KEY_STYLES[res.keyObj.id].label} Key sealed — collect ${reqLabels} first!`);
+        }
+        return null;
+      }
+
+      const collected = res.keyObj;
       const style = KEY_STYLES[collected.id];
       const layout = this.renderer.layout;
       const px = layout.originX + (c + 0.5) * layout.tileSize;

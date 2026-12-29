@@ -1,20 +1,21 @@
 /* ==========================================================================
-   KEY CHAIN — 2D Puzzle Game Foundation
+   KEY CHAIN — 2D Grid-Based Escape-Room Puzzle Game
    Pure Vanilla ES6+ JavaScript (zero frameworks, zero external dependencies)
 
    Architecture Overview:
    1. CONFIG         — Palette, layout constants, timing & storage keys
-   2. UTILS          — Pure math, easing & geometry helpers
-   3. Storage        — Safe localStorage persistence for progress & prefs
+   2. UTILS          — Pure math, easing, formatting & score helpers
+   3. Storage        — Safe localStorage persistence for progress, score & prefs
    4. SoundEngine    — Procedural Web Audio API metallic sound effects
-   5. ParticleSystem — Lightweight pooled Canvas 2D particles & ripples
-   6. KEY_STYLES     — Accessible color + emblem definitions for keys/locks
-   7. LEVELS         — Data-driven, scalable array of puzzle definitions
-   8. PuzzleEngine   — Core state, move validation, undo stack & win check
-   9. Renderer       — High-DPI Canvas 2D drawing layer
-   10. InputHandler  — Unified Pointer Events & keyboard shortcuts
-   11. UIManager     — Screen state machine, HUD bindings & level cards
-   12. GameApp       — Main loop (requestAnimationFrame) & orchestrator
+   5. ParticleSystem — Lightweight Canvas 2D particles & ripples
+   6. KEY_STYLES     — Accessible color + emblem definitions for keys & gates
+   7. LEVELS         — Structured ASCII grid-based puzzle configurations
+   8. PuzzleEngine   — Grid state, keys, gates, crates, pressure plates & exit
+   9. PlayerCharacter— Smooth WASD/Arrow movement, idle/walk anims & AABB collision
+   10. Renderer      — High-DPI Canvas 2D tile, obstacle, key, exit & player layer
+   11. InputHandler  — Unified Keyboard (WASD/Arrows) + Pointer tap-to-move
+   12. UIManager     — Screen state machine, HUD, Exit Gate & Key Inventory
+   13. GameApp       — Main loop (requestAnimationFrame) & orchestrator
    ========================================================================== */
 
 (() => {
@@ -24,14 +25,11 @@
      1. CONFIG
      ------------------------------------------------------------------------ */
   const CONFIG = {
-    STORAGE_KEY: 'keychain_puzzle_progress_v1',
-    MAX_DT: 0.05,            // Clamp frame delta to prevent tunneling
-    MOVE_ANIM_DURATION: 0.22, // Seconds for key slide animation
-    WIN_DELAY_MS: 620,        // Pause before showing completion overlay
-    NODE_RADIUS_RATIO: 0.082, // Relative to board min dimension
-    MIN_NODE_RADIUS: 28,
-    MAX_NODE_RADIUS: 44,
-    BOARD_PADDING_RATIO: 0.14
+    STORAGE_KEY: 'keychain_puzzle_progress_v2',
+    MAX_DT: 0.05,
+    WIN_DELAY_MS: 580,
+    PUSH_COOLDOWN: 0.22,
+    BOARD_PADDING: 28
   };
 
   /* ------------------------------------------------------------------------
@@ -51,34 +49,19 @@
       const inv = 1 - t;
       return 1 - inv * inv * inv;
     },
-    easeInOutQuad(t) {
-      return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-    },
-    /** Creates an undirected adjacency map from edge pairs */
-    buildAdjacency(nodeCount, edges) {
-      const adj = Array.from({ length: nodeCount }, () => new Set());
-      for (const [a, b] of edges) {
-        adj[a].add(b);
-        adj[b].add(a);
-      }
-      return adj;
-    },
-    /** Calculates star rating (1–3) relative to level par */
     computeStars(moves, par) {
       if (moves <= par) return 3;
       if (moves <= Math.ceil(par * 1.5)) return 2;
       return 1;
     },
-    /** Formats seconds as MM:SS */
     formatTime(totalSeconds) {
       const secs = Math.max(0, Math.floor(totalSeconds));
       const m = Math.floor(secs / 60);
       const s = secs % 60;
       return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
     },
-    /** Computes level score from par efficiency and speed */
     computeScore(moves, par, elapsedSeconds) {
-      const parBonus = Math.max(0, par - moves) * 100;
+      const parBonus = Math.max(0, par - moves) * 40;
       const timePenalty = Math.min(250, Math.floor(elapsedSeconds * 2));
       return Math.max(150, 500 + parBonus - timePenalty);
     }
@@ -100,7 +83,7 @@
         muted: false,
         particlesEnabled: true,
         hintsEnabled: true,
-        records: {} // { [levelId]: { bestMoves, stars } }
+        records: {}
       };
     }
 
@@ -164,19 +147,19 @@
       return this.data.totalScore;
     }
 
-    resetProgress() {
-      this.data.unlockedIndex = 0;
-      this.data.totalScore = 0;
-      this.data.records = {};
-      this._save();
-    }
-
     getUnlockedIndex() {
       return this.data.unlockedIndex || 0;
     }
 
     getRecord(levelId) {
       return this.data.records[levelId] || null;
+    }
+
+    resetProgress() {
+      this.data.unlockedIndex = 0;
+      this.data.totalScore = 0;
+      this.data.records = {};
+      this._save();
     }
 
     recordCompletion(levelId, levelIndex, moves, stars, totalLevels) {
@@ -254,13 +237,16 @@
     }
 
     pickup() {
-      this._playTone({ freq: 640, endFreq: 860, type: 'triangle', duration: 0.09, gain: 0.08 });
-      this._playTone({ freq: 1280, endFreq: 1180, type: 'sine', duration: 0.06, gain: 0.035, delay: 0.01 });
+      this._playTone({ freq: 640, endFreq: 960, type: 'triangle', duration: 0.11, gain: 0.09 });
+      this._playTone({ freq: 1280, endFreq: 1420, type: 'sine', duration: 0.08, gain: 0.04, delay: 0.03 });
     }
 
-    slide() {
-      this._playTone({ freq: 420, endFreq: 600, type: 'triangle', duration: 0.11, gain: 0.09 });
-      this._playTone({ freq: 1050, endFreq: 900, type: 'sine', duration: 0.07, gain: 0.04, delay: 0.04 });
+    push() {
+      this._playTone({ freq: 210, endFreq: 145, type: 'triangle', duration: 0.09, gain: 0.08 });
+    }
+
+    plate() {
+      this._playTone({ freq: 440, endFreq: 660, type: 'sine', duration: 0.1, gain: 0.08 });
     }
 
     match() {
@@ -270,7 +256,7 @@
     }
 
     invalid() {
-      this._playTone({ freq: 185, endFreq: 125, type: 'sawtooth', duration: 0.13, gain: 0.06 });
+      this._playTone({ freq: 175, endFreq: 120, type: 'sawtooth', duration: 0.12, gain: 0.055 });
     }
 
     win() {
@@ -313,15 +299,15 @@
       }
     }
 
-    spawnRipple(x, y, color, maxRadius = 62) {
+    spawnRipple(x, y, color, maxRadius = 48) {
       this.ripples.push({
         x,
         y,
         color,
-        radius: 14,
+        radius: 10,
         maxRadius,
         life: 0,
-        maxLife: 0.46
+        maxLife: 0.42
       });
     }
 
@@ -347,7 +333,7 @@
           continue;
         }
         const t = Utils.easeOutCubic(r.life / r.maxLife);
-        r.radius = Utils.lerp(16, r.maxRadius, t);
+        r.radius = Utils.lerp(10, r.maxRadius, t);
       }
     }
 
@@ -359,7 +345,7 @@
         ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
         ctx.strokeStyle = r.color;
         ctx.globalAlpha = alpha;
-        ctx.lineWidth = 2.5;
+        ctx.lineWidth = 2.4;
         ctx.stroke();
         ctx.restore();
       }
@@ -383,170 +369,176 @@
   const KEY_STYLES = {
     gold: {
       id: 'gold',
+      code: 'g',
+      gateCode: 'G',
       label: 'Gold',
       light: '#fae2a5',
       mid: '#d4a656',
       dark: '#7a551c',
       glow: 'rgba(212, 166, 86, 0.58)',
       symbol: 'circle',
+      glyph: '●',
       teeth: [1, 0.65]
     },
     teal: {
       id: 'teal',
+      code: 't',
+      gateCode: 'T',
       label: 'Teal',
       light: '#a3f5eb',
       mid: '#37bfb2',
       dark: '#145e57',
       glow: 'rgba(55, 191, 178, 0.55)',
       symbol: 'diamond',
+      glyph: '◆',
       teeth: [0.7, 1, 0.5]
     },
     coral: {
       id: 'coral',
+      code: 'c',
+      gateCode: 'C',
       label: 'Coral',
       light: '#ffbfb5',
       mid: '#e06155',
       dark: '#822820',
       glow: 'rgba(224, 97, 85, 0.55)',
       symbol: 'triangle',
+      glyph: '▲',
       teeth: [1, 1]
     },
     violet: {
       id: 'violet',
+      code: 'v',
+      gateCode: 'V',
       label: 'Violet',
       light: '#d8c8ff',
       mid: '#9576eb',
       dark: '#4b3194',
       glow: 'rgba(149, 118, 235, 0.55)',
       symbol: 'square',
+      glyph: '■',
       teeth: [0.55, 0.85, 1]
     }
   };
 
+  const KEY_BY_CHAR = { g: 'gold', t: 'teal', c: 'coral', v: 'violet' };
+  const GATE_BY_CHAR = { G: 'gold', T: 'teal', C: 'coral', V: 'violet' };
+
   /* ------------------------------------------------------------------------
-     7. LEVELS (Data-driven & easily extensible)
-     Coordinates are normalized [0..1] inside the padded board area.
+     7. LEVELS (Structured Grid-Based Map System)
+     Legend:
+       # = Wall (solid)
+       . = Pathway (walkable)
+       P = Player spawn
+       X = Vault Exit (unseals when all chamber gates are unlocked)
+       g/t/c/v = Collectible Keys (Gold, Teal, Coral, Violet)
+       G/T/C/V = Locked Color Gates (opened by matching key)
+       B = Pushable Brass Crate
+       ^ = Pressure Plate (opens '=' mechanical barriers while pressed)
+       = = Mechanical Barrier (walkable when any '^' plate is active)
      ------------------------------------------------------------------------ */
   const LEVELS = [
     {
       id: 'lvl-1',
       name: 'First Link',
-      par: 2,
-      hint: 'Slide the gold key across the chain to the matching gold ring.',
-      nodes: [
-        { x: 0.16, y: 0.5, target: null },
-        { x: 0.50, y: 0.5, target: null },
-        { x: 0.84, y: 0.5, target: 'gold' }
-      ],
-      edges: [
-        [0, 1],
-        [1, 2]
-      ],
-      startKeys: ['gold', null, null]
+      par: 14,
+      hint: 'Use WASD or Arrow keys to collect the Gold Key and unlock the Gold Gate.',
+      grid: [
+        '#########',
+        '#P..#..X#',
+        '#.#.#.#G#',
+        '#...g...#',
+        '#.#####.#',
+        '#.......#',
+        '#########'
+      ]
     },
     {
       id: 'lvl-2',
-      name: 'Brass Trio',
-      par: 4,
-      hint: 'Use the open rings to let the Gold and Teal keys pass each other.',
-      nodes: [
-        { x: 0.22, y: 0.42, target: 'gold' },
-        { x: 0.78, y: 0.42, target: 'teal' },
-        { x: 0.50, y: 0.18, target: null },
-        { x: 0.50, y: 0.80, target: null }
-      ],
-      edges: [
-        [0, 1],
-        [1, 2],
-        [2, 0],
-        [0, 3],
-        [1, 3]
-      ],
-      startKeys: ['teal', 'gold', null, null]
+      name: 'Crate & Switch',
+      par: 22,
+      hint: 'Push the brass crate onto the pressure plate (^) to lower the barrier (=).',
+      grid: [
+        '##########',
+        '#P..B.^..#',
+        '####..#.##',
+        '#t..=.#..#',
+        '#.##...T##',
+        '#.....#.X#',
+        '##########'
+      ]
     },
     {
       id: 'lvl-3',
-      name: 'The Loop',
-      par: 5,
-      hint: 'Rotate keys around the outer ring to line up all three locks.',
-      nodes: [
-        { x: 0.50, y: 0.12, target: 'gold' },
-        { x: 0.86, y: 0.40, target: 'teal' },
-        { x: 0.72, y: 0.84, target: null },
-        { x: 0.28, y: 0.84, target: null },
-        { x: 0.14, y: 0.40, target: 'coral' }
-      ],
-      edges: [
-        [0, 1],
-        [1, 2],
-        [2, 3],
-        [3, 4],
-        [4, 0]
-      ],
-      startKeys: ['coral', 'gold', 'teal', null, null]
+      name: 'Twin Seals',
+      par: 28,
+      hint: 'Push the crate onto the plate to open the upper passage to the Teal Key.',
+      grid: [
+        '###########',
+        '#P..#..t..#',
+        '#.#.#.###=#',
+        '#g..B..^..#',
+        '###.###.#.#',
+        '#..G....T.#',
+        '#...###..X#',
+        '###########'
+      ]
     },
     {
       id: 'lvl-4',
-      name: 'Twin Bridges',
-      par: 6,
-      hint: 'The center bridge connects both clusters — park keys on open rings to swap.',
-      nodes: [
-        { x: 0.16, y: 0.24, target: 'gold' },
-        { x: 0.16, y: 0.76, target: 'teal' },
-        { x: 0.40, y: 0.50, target: null },
-        { x: 0.60, y: 0.50, target: null },
-        { x: 0.84, y: 0.24, target: 'coral' },
-        { x: 0.84, y: 0.76, target: 'violet' }
-      ],
-      edges: [
-        [0, 1],
-        [0, 2],
-        [1, 2],
-        [2, 3],
-        [3, 4],
-        [3, 5],
-        [4, 5]
-      ],
-      startKeys: ['teal', 'gold', null, null, 'violet', 'coral']
+      name: 'Triad Vault',
+      par: 38,
+      hint: 'Unlock the Gold, Teal, and Coral seals in order to open the chamber exit.',
+      grid: [
+        '############',
+        '#P..#c....##',
+        '#.#.#.#.#T##',
+        '#g..B.^.=..#',
+        '###.#.###.##',
+        '#t.G..#...C#',
+        '#...#...##X#',
+        '############'
+      ]
     },
     {
       id: 'lvl-5',
-      name: 'Master Ring',
-      par: 7,
-      hint: 'Use the central hub ring wisely to untangle all four keys.',
-      nodes: [
-        { x: 0.50, y: 0.50, target: null },
-        { x: 0.50, y: 0.10, target: 'gold' },
-        { x: 0.88, y: 0.50, target: 'teal' },
-        { x: 0.50, y: 0.90, target: 'coral' },
-        { x: 0.12, y: 0.50, target: 'violet' },
-        { x: 0.76, y: 0.20, target: null }
-      ],
-      edges: [
-        [0, 1],
-        [0, 2],
-        [0, 3],
-        [0, 4],
-        [1, 5],
-        [5, 2],
-        [2, 3],
-        [3, 4],
-        [4, 1]
-      ],
-      startKeys: [null, 'coral', 'violet', 'gold', 'teal', null]
+      name: 'Grand Cipher',
+      par: 48,
+      hint: 'Master all four relic keys, the brass crate switch, and every lock gate.',
+      grid: [
+        '#############',
+        '#P..#...#..X#',
+        '#.#.#.#.#.#V#',
+        '#g..B.^.=..C#',
+        '###.#.###.#.#',
+        '#t.G#...#c..#',
+        '#.#.#.#.#.#.#',
+        '#.....v..T..#',
+        '#############'
+      ]
     }
   ];
 
   /* ------------------------------------------------------------------------
-     8. PuzzleEngine (Pure game state & rules)
+     8. PuzzleEngine (Structured Grid State & Mechanics)
      ------------------------------------------------------------------------ */
   class PuzzleEngine {
     constructor(levels) {
       this.levels = levels;
       this.levelIndex = 0;
       this.level = levels[0];
-      this.adjacency = [];
-      this.keys = [];
+      this.rows = 0;
+      this.cols = 0;
+      this.baseGrid = [];     // Static terrain: '#', '.', '^', '=', 'X'
+      this.spawnTile = { r: 1, c: 1 };
+      this.exitTile = { r: 1, c: 1 };
+      this.plates = [];       // [{ r, c }]
+      this.keysOnFloor = [];  // [{ id, r, c, collected }]
+      this.gates = [];        // [{ id, r, c, unlocked }]
+      this.crates = [];       // [{ r, c, animFromR, animFromC, animT }]
+      this.collectedKeys = new Set();
+      this.activeKeyId = null;
+      this.platesActive = false;
       this.moves = 0;
       this.history = [];
       this.completed = false;
@@ -556,11 +548,47 @@
     loadLevel(index) {
       this.levelIndex = Utils.clamp(index, 0, this.levels.length - 1);
       this.level = this.levels[this.levelIndex];
-      this.adjacency = Utils.buildAdjacency(this.level.nodes.length, this.level.edges);
-      this.keys = this.level.startKeys.slice();
+      const raw = this.level.grid;
+      this.rows = raw.length;
+      this.cols = raw[0].length;
+
+      this.baseGrid = [];
+      this.plates = [];
+      this.keysOnFloor = [];
+      this.gates = [];
+      this.crates = [];
+      this.collectedKeys = new Set();
+      this.activeKeyId = null;
+      this.platesActive = false;
       this.moves = 0;
       this.history = [];
       this.completed = false;
+
+      for (let r = 0; r < this.rows; r++) {
+        const rowArr = [];
+        for (let c = 0; c < this.cols; c++) {
+          const ch = raw[r][c];
+          if (ch === '#' || ch === '=' || ch === 'X' || ch === '^') {
+            rowArr.push(ch);
+            if (ch === '^') this.plates.push({ r, c });
+            if (ch === 'X') this.exitTile = { r, c };
+          } else {
+            rowArr.push('.');
+            if (ch === 'P') {
+              this.spawnTile = { r, c };
+            } else if (KEY_BY_CHAR[ch]) {
+              this.keysOnFloor.push({ id: KEY_BY_CHAR[ch], r, c, collected: false });
+            } else if (GATE_BY_CHAR[ch]) {
+              this.gates.push({ id: GATE_BY_CHAR[ch], r, c, unlocked: false });
+            } else if (ch === 'B') {
+              this.crates.push({ r, c, drawR: r, drawC: c });
+            }
+          }
+        }
+        this.baseGrid.push(rowArr);
+      }
+
+      this.recomputePlates();
       return this.level;
     }
 
@@ -568,78 +596,146 @@
       return this.loadLevel(this.levelIndex);
     }
 
-    getValidTargets(fromIndex) {
-      if (this.completed || fromIndex < 0 || fromIndex >= this.keys.length) return [];
-      if (!this.keys[fromIndex]) return [];
-      const targets = [];
-      for (const neighbor of this.adjacency[fromIndex]) {
-        if (this.keys[neighbor] === null) {
-          targets.push(neighbor);
-        }
-      }
-      return targets;
+    _snapshot(playerTile) {
+      return {
+        playerTile: { ...playerTile },
+        moves: this.moves,
+        collectedKeys: Array.from(this.collectedKeys),
+        activeKeyId: this.activeKeyId,
+        keysOnFloor: this.keysOnFloor.map((k) => ({ ...k })),
+        gates: this.gates.map((g) => ({ ...g })),
+        crates: this.crates.map((b) => ({ r: b.r, c: b.c }))
+      };
     }
 
-    canMove(fromIndex, toIndex) {
-      if (this.completed) return false;
-      if (fromIndex === toIndex) return false;
-      if (!this.keys[fromIndex]) return false;
-      if (this.keys[toIndex] !== null) return false;
-      return this.adjacency[fromIndex].has(toIndex);
-    }
-
-    move(fromIndex, toIndex) {
-      if (!this.canMove(fromIndex, toIndex)) {
-        return { ok: false };
-      }
-
-      const keyId = this.keys[fromIndex];
-      this.history.push(this.keys.slice());
-      this.keys[toIndex] = keyId;
-      this.keys[fromIndex] = null;
-      this.moves += 1;
-
-      const matched = this.level.nodes[toIndex].target === keyId;
-      const isSolved = this.checkSolved();
-      if (isSolved) {
-        this.completed = true;
-      }
-
-      return { ok: true, keyId, from: fromIndex, to: toIndex, matched, isSolved };
+    pushHistory(playerTile) {
+      this.history.push(this._snapshot(playerTile));
+      if (this.history.length > 80) this.history.shift();
     }
 
     undo() {
-      if (this.completed || this.history.length === 0) return false;
-      this.keys = this.history.pop();
-      this.moves = Math.max(0, this.moves - 1);
-      return true;
-    }
-
-    getMatchProgress() {
-      let totalTargets = 0;
-      let matched = 0;
-      for (let i = 0; i < this.level.nodes.length; i++) {
-        const target = this.level.nodes[i].target;
-        if (target) {
-          totalTargets += 1;
-          if (this.keys[i] === target) matched += 1;
-        }
-      }
-      return { matched, totalTargets };
-    }
-
-    checkSolved() {
-      const { matched, totalTargets } = this.getMatchProgress();
-      return totalTargets > 0 && matched === totalTargets;
+      if (this.completed || this.history.length === 0) return null;
+      const snap = this.history.pop();
+      this.moves = snap.moves;
+      this.collectedKeys = new Set(snap.collectedKeys);
+      this.activeKeyId = snap.activeKeyId;
+      this.keysOnFloor = snap.keysOnFloor.map((k) => ({ ...k }));
+      this.gates = snap.gates.map((g) => ({ ...g }));
+      this.crates = snap.crates.map((b) => ({ r: b.r, c: b.c, drawR: b.r, drawC: b.c }));
+      this.recomputePlates();
+      return snap.playerTile;
     }
 
     canUndo() {
       return !this.completed && this.history.length > 0;
     }
+
+    recomputePlates(playerTile = null) {
+      if (this.plates.length === 0) {
+        this.platesActive = false;
+        return false;
+      }
+      const prev = this.platesActive;
+      let active = false;
+      for (const p of this.plates) {
+        if (this.crates.some((b) => b.r === p.r && b.c === p.c)) {
+          active = true;
+          break;
+        }
+        if (playerTile && playerTile.r === p.r && playerTile.c === p.c) {
+          active = true;
+          break;
+        }
+      }
+      this.platesActive = active;
+      return active !== prev;
+    }
+
+    getCrateAt(r, c) {
+      return this.crates.find((b) => b.r === r && b.c === c) || null;
+    }
+
+    getGateAt(r, c) {
+      return this.gates.find((g) => g.r === r && g.c === c) || null;
+    }
+
+    getKeyAt(r, c) {
+      return this.keysOnFloor.find((k) => !k.collected && k.r === r && k.c === c) || null;
+    }
+
+    isExitUnlocked() {
+      return this.gates.every((g) => g.unlocked);
+    }
+
+    isTileSolid(r, c) {
+      if (r < 0 || r >= this.rows || c < 0 || c >= this.cols) return true;
+      const cell = this.baseGrid[r][c];
+      if (cell === '#') return true;
+      if (cell === '=' && !this.platesActive) return true;
+      if (cell === 'X' && !this.isExitUnlocked()) return true;
+      if (this.getCrateAt(r, c)) return true;
+      const gate = this.getGateAt(r, c);
+      if (gate && !gate.unlocked) return true;
+      return false;
+    }
+
+    canCrateOccupy(r, c) {
+      if (r < 0 || r >= this.rows || c < 0 || c >= this.cols) return false;
+      const cell = this.baseGrid[r][c];
+      if (cell === '#' || cell === 'X') return false;
+      if (cell === '=' && !this.platesActive) return false;
+      if (this.getCrateAt(r, c)) return false;
+      const gate = this.getGateAt(r, c);
+      if (gate && !gate.unlocked) return false;
+      if (this.getKeyAt(r, c)) return false;
+      return true;
+    }
+
+    tryPushCrate(crate, dr, dc, playerTile) {
+      const nr = crate.r + dr;
+      const nc = crate.c + dc;
+      if (!this.canCrateOccupy(nr, nc)) return false;
+      this.pushHistory(playerTile);
+      crate.r = nr;
+      crate.c = nc;
+      this.moves += 1;
+      const plateChanged = this.recomputePlates(playerTile);
+      return { ok: true, plateChanged, crate };
+    }
+
+    tryUnlockGate(gate, playerTile) {
+      if (gate.unlocked) return { ok: false };
+      if (!this.collectedKeys.has(gate.id)) {
+        return { ok: false, missingKeyId: gate.id };
+      }
+      this.pushHistory(playerTile);
+      gate.unlocked = true;
+      this.moves += 1;
+      if (this.activeKeyId === gate.id) {
+        this.activeKeyId = null;
+      }
+      return { ok: true, gateId: gate.id, exitUnlocked: this.isExitUnlocked() };
+    }
+
+    collectKeyAt(r, c, playerTile) {
+      const keyObj = this.getKeyAt(r, c);
+      if (!keyObj) return null;
+      this.pushHistory(playerTile);
+      keyObj.collected = true;
+      this.collectedKeys.add(keyObj.id);
+      this.activeKeyId = keyObj.id;
+      return keyObj;
+    }
+
+    getMatchProgress() {
+      const totalTargets = this.gates.length;
+      const matched = this.gates.filter((g) => g.unlocked).length;
+      return { matched, totalTargets };
+    }
   }
 
   /* ------------------------------------------------------------------------
-     8b. PlayerCharacter (Playable Vault Explorer with Physics & Collision)
+     9. PlayerCharacter (Smooth WASD / Arrow Movement & AABB Tile Collision)
      ------------------------------------------------------------------------ */
   class PlayerCharacter {
     constructor() {
@@ -647,33 +743,46 @@
       this.y = 0;
       this.vx = 0;
       this.vy = 0;
-      this.radius = 16;
-      this.speed = 235;
+      this.radius = 14;
       this.facingX = 0;
       this.facingY = 1;
       this.walkPhase = 0;
       this.idlePhase = 0;
       this.isMoving = false;
-      this.nearbyNode = -1;
+      this.pushCooldown = 0;
+      this.bumpCooldown = 0;
+      this.lastTile = { r: 0, c: 0 };
       this.initialized = false;
     }
 
-    spawn(bounds, obstacles, nodeRadius) {
-      this.radius = Utils.clamp(nodeRadius * 0.42, 13, 20);
+    spawnAtTile(r, c, layout) {
+      this.radius = layout.tileSize * 0.31;
+      this.x = layout.originX + (c + 0.5) * layout.tileSize;
+      this.y = layout.originY + (r + 0.5) * layout.tileSize;
       this.vx = 0;
       this.vy = 0;
       this.facingX = 0;
-      this.facingY = -1;
+      this.facingY = 1;
       this.isMoving = false;
-      this.x = bounds.w * 0.5;
-      this.y = Math.max(bounds.minY, bounds.maxY - this.radius - 14);
+      this.pushCooldown = 0;
+      this.bumpCooldown = 0;
+      this.lastTile = { r, c };
       this.initialized = true;
-      this._resolveCollisions(bounds, obstacles, nodeRadius);
     }
 
-    update(dt, inputVec, bounds, obstacles, nodeRadius) {
+    getTile(layout) {
+      const c = Utils.clamp(Math.floor((this.x - layout.originX) / layout.tileSize), 0, layout.cols - 1);
+      const r = Utils.clamp(Math.floor((this.y - layout.originY) / layout.tileSize), 0, layout.rows - 1);
+      return { r, c };
+    }
+
+    update(dt, inputVec, layout, engine, callbacks) {
       if (!this.initialized) return;
-      this.radius = Utils.clamp(nodeRadius * 0.42, 13, 20);
+      this.radius = layout.tileSize * 0.31;
+      const moveSpeed = layout.tileSize * 4.35;
+
+      if (this.pushCooldown > 0) this.pushCooldown -= dt;
+      if (this.bumpCooldown > 0) this.bumpCooldown -= dt;
 
       let ix = inputVec.x;
       let iy = inputVec.y;
@@ -683,27 +792,89 @@
         iy /= mag;
       }
 
-      const targetVx = ix * this.speed;
-      const targetVy = iy * this.speed;
-      const smoothing = 1 - Math.exp(-15 * dt);
-      this.vx = Utils.lerp(this.vx, targetVx, smoothing);
-      this.vy = Utils.lerp(this.vy, targetVy, smoothing);
+      const smoothing = 1 - Math.exp(-16 * dt);
+      this.vx = Utils.lerp(this.vx, ix * moveSpeed, smoothing);
+      this.vy = Utils.lerp(this.vy, iy * moveSpeed, smoothing);
 
       if (Math.hypot(this.vx, this.vy) < 2 && mag === 0) {
         this.vx = 0;
         this.vy = 0;
       }
 
-      this.x += this.vx * dt;
-      this.y += this.vy * dt;
+      // Sub-step movement on X then Y for crisp, glitch-free corner sliding
+      const dx = this.vx * dt;
+      const dy = this.vy * dt;
 
-      this._resolveCollisions(bounds, obstacles, nodeRadius);
+      this.x += dx;
+      this._resolveTileCollisions(layout, engine);
+
+      this.y += dy;
+      this._resolveTileCollisions(layout, engine);
+
+      // Clamp strictly within the playable grid bounds
+      const minX = layout.originX + this.radius;
+      const maxX = layout.originX + layout.cols * layout.tileSize - this.radius;
+      const minY = layout.originY + this.radius;
+      const maxY = layout.originY + layout.rows * layout.tileSize - this.radius;
+      this.x = Utils.clamp(this.x, minX, maxX);
+      this.y = Utils.clamp(this.y, minY, maxY);
+
+      // Handle intentional interactions when pushing against adjacent tiles
+      const curTile = this.getTile(layout);
+      if (mag > 0 && this.pushCooldown <= 0) {
+        const dirR = Math.abs(iy) >= Math.abs(ix) ? Math.sign(iy) : 0;
+        const dirC = Math.abs(ix) > Math.abs(iy) ? Math.sign(ix) : 0;
+        const targetR = curTile.r + dirR;
+        const targetC = curTile.c + dirC;
+
+        const targetCenterX = layout.originX + (targetC + 0.5) * layout.tileSize;
+        const targetCenterY = layout.originY + (targetR + 0.5) * layout.tileSize;
+        const touchingDist = layout.tileSize * 0.5 + this.radius + 5;
+
+        if (Utils.dist(this.x, this.y, targetCenterX, targetCenterY) <= touchingDist) {
+          const crate = engine.getCrateAt(targetR, targetC);
+          if (crate) {
+            const pushed = engine.tryPushCrate(crate, dirR, dirC, curTile);
+            if (pushed && pushed.ok) {
+              this.pushCooldown = CONFIG.PUSH_COOLDOWN;
+              callbacks.onCratePushed(pushed);
+            }
+          } else {
+            const gate = engine.getGateAt(targetR, targetC);
+            if (gate && !gate.unlocked) {
+              const unlocked = engine.tryUnlockGate(gate, curTile);
+              if (unlocked.ok) {
+                this.pushCooldown = CONFIG.PUSH_COOLDOWN;
+                callbacks.onGateUnlocked(gate, unlocked.exitUnlocked);
+              } else if (unlocked.missingKeyId && this.bumpCooldown <= 0) {
+                this.bumpCooldown = 0.85;
+                callbacks.onGateLocked(unlocked.missingKeyId);
+              }
+            } else if (
+              targetR === engine.exitTile.r &&
+              targetC === engine.exitTile.c &&
+              !engine.isExitUnlocked() &&
+              this.bumpCooldown <= 0
+            ) {
+              this.bumpCooldown = 0.9;
+              callbacks.onExitSealed();
+            }
+          }
+        }
+      }
+
+      // Check tile-entry events (step count, collectible keys, pressure plates, exit)
+      const nowTile = this.getTile(layout);
+      if (nowTile.r !== this.lastTile.r || nowTile.c !== this.lastTile.c) {
+        this.lastTile = nowTile;
+        callbacks.onTileStep(nowTile);
+      }
 
       const speedNow = Math.hypot(this.vx, this.vy);
-      this.isMoving = speedNow > 14;
+      this.isMoving = speedNow > 12;
 
       if (mag > 0) {
-        const turnSmooth = 1 - Math.exp(-14 * dt);
+        const turnSmooth = 1 - Math.exp(-15 * dt);
         this.facingX = Utils.lerp(this.facingX, ix, turnSmooth);
         this.facingY = Utils.lerp(this.facingY, iy, turnSmooth);
         const fLen = Math.hypot(this.facingX, this.facingY) || 1;
@@ -712,55 +883,57 @@
       }
 
       if (this.isMoving) {
-        this.walkPhase += dt * (speedNow / this.speed) * 11;
+        this.walkPhase += dt * (speedNow / moveSpeed) * 11;
       } else {
         this.idlePhase += dt * 3.1;
       }
-
-      // Detect nearest ring within interaction reach
-      this.nearbyNode = -1;
-      let bestDist = nodeRadius * 0.92 + this.radius + 22;
-      for (let i = 0; i < obstacles.length; i++) {
-        const d = Utils.dist(this.x, this.y, obstacles[i].x, obstacles[i].y);
-        if (d < bestDist) {
-          bestDist = d;
-          this.nearbyNode = i;
-        }
-      }
     }
 
-    _resolveCollisions(bounds, obstacles, nodeRadius) {
-      const obstacleR = nodeRadius * 0.92;
-      const minSep = obstacleR + this.radius + 2;
+    _resolveTileCollisions(layout, engine) {
+      const ts = layout.tileSize;
+      const minC = Math.max(0, Math.floor((this.x - this.radius - layout.originX) / ts));
+      const maxC = Math.min(layout.cols - 1, Math.floor((this.x + this.radius - layout.originX) / ts));
+      const minR = Math.max(0, Math.floor((this.y - this.radius - layout.originY) / ts));
+      const maxR = Math.min(layout.rows - 1, Math.floor((this.y + this.radius - layout.originY) / ts));
 
-      // Two iterative passes prevent corner/multi-ring jitter
-      for (let pass = 0; pass < 2; pass++) {
-        for (let i = 0; i < obstacles.length; i++) {
-          const ob = obstacles[i];
-          const dx = this.x - ob.x;
-          const dy = this.y - ob.y;
-          const d = Math.hypot(dx, dy);
+      for (let r = minR; r <= maxR; r++) {
+        for (let c = minC; c <= maxC; c++) {
+          if (!engine.isTileSolid(r, c)) continue;
 
-          if (d < minSep) {
+          const rx = layout.originX + c * ts;
+          const ry = layout.originY + r * ts;
+          const closestX = Utils.clamp(this.x, rx, rx + ts);
+          const closestY = Utils.clamp(this.y, ry, ry + ts);
+          const dx = this.x - closestX;
+          const dy = this.y - closestY;
+          const distSq = dx * dx + dy * dy;
+
+          if (distSq < this.radius * this.radius) {
+            const d = Math.sqrt(distSq);
             if (d > 0.0001) {
-              const overlap = minSep - d;
+              const overlap = this.radius - d;
               this.x += (dx / d) * overlap;
               this.y += (dy / d) * overlap;
             } else {
-              this.y += minSep;
+              // Fallback push out along nearest edge
+              const leftPen = this.x - rx;
+              const rightPen = rx + ts - this.x;
+              const topPen = this.y - ry;
+              const botPen = ry + ts - this.y;
+              const minPen = Math.min(leftPen, rightPen, topPen, botPen);
+              if (minPen === leftPen) this.x = rx - this.radius;
+              else if (minPen === rightPen) this.x = rx + ts + this.radius;
+              else if (minPen === topPen) this.y = ry - this.radius;
+              else this.y = ry + ts + this.radius;
             }
           }
         }
-
-        // Clamp strictly inside playable arena boundaries
-        this.x = Utils.clamp(this.x, bounds.minX + this.radius, bounds.maxX - this.radius);
-        this.y = Utils.clamp(this.y, bounds.minY + this.radius, bounds.maxY - this.radius);
       }
     }
   }
 
   /* ------------------------------------------------------------------------
-     9. Renderer (High-DPI Canvas 2D)
+     10. Renderer (High-DPI Canvas 2D Grid Environment)
      ------------------------------------------------------------------------ */
   class Renderer {
     constructor(canvas, particles) {
@@ -770,10 +943,8 @@
       this.width = 0;
       this.height = 0;
       this.dpr = 1;
-      this.boardRect = { x: 0, y: 0, w: 0, h: 0 };
-      this.nodeRadius = 36;
-      this.nodePositions = [];
       this.time = 0;
+      this.layout = { originX: 0, originY: 0, tileSize: 48, cols: 9, rows: 7 };
       this.ambientRings = this._createAmbientRings();
       this.ambientMotes = this._createAmbientMotes();
       this.floatingKeys = this._createFloatingKeys();
@@ -827,67 +998,26 @@
       this.canvas.style.width = `${this.width}px`;
       this.canvas.style.height = `${this.height}px`;
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      this._computeBoardLayout();
     }
 
-    _computeBoardLayout() {
-      const padX = Math.max(48, this.width * CONFIG.BOARD_PADDING_RATIO);
-      const padTop = Math.max(48, this.height * 0.13);
-      const padBottom = Math.max(76, this.height * 0.16);
-      const availW = Math.max(180, this.width - padX * 2);
-      const availH = Math.max(180, this.height - padTop - padBottom);
-      const sizeW = Math.min(availW, availH * 1.45, 760);
-      const sizeH = Math.min(availH, sizeW * 0.85, 500);
+    computeGridLayout(rows, cols) {
+      const padX = CONFIG.BOARD_PADDING;
+      const padTop = 22;
+      const padBottom = 52;
+      const availW = Math.max(160, this.width - padX * 2);
+      const availH = Math.max(160, this.height - padTop - padBottom);
+      const tileSize = Math.floor(Utils.clamp(Math.min(availW / cols, availH / rows), 24, 66));
+      const boardW = tileSize * cols;
+      const boardH = tileSize * rows;
 
-      this.boardRect = {
-        x: (this.width - sizeW) / 2,
-        y: padTop + (availH - sizeH) / 2,
-        w: sizeW,
-        h: sizeH
+      this.layout = {
+        originX: Math.round((this.width - boardW) / 2),
+        originY: Math.round(padTop + (availH - boardH) / 2),
+        tileSize,
+        cols,
+        rows
       };
-
-      const minDim = Math.min(sizeW, sizeH);
-      this.nodeRadius = Utils.clamp(
-        minDim * CONFIG.NODE_RADIUS_RATIO,
-        CONFIG.MIN_NODE_RADIUS,
-        CONFIG.MAX_NODE_RADIUS
-      );
-    }
-
-    getArenaBounds() {
-      const margin = 14;
-      const bottomMargin = 46; // Keep clear of bottom hint bar
-      return {
-        minX: margin,
-        maxX: Math.max(margin + 60, this.width - margin),
-        minY: margin,
-        maxY: Math.max(margin + 60, this.height - bottomMargin),
-        w: this.width,
-        h: this.height
-      };
-    }
-
-    syncNodePositions(level) {
-      const { x, y, w, h } = this.boardRect;
-      this.nodePositions = level.nodes.map((node) => ({
-        x: x + node.x * w,
-        y: y + node.y * h
-      }));
-    }
-
-    hitTestNode(px, py) {
-      const hitRadius = this.nodeRadius * 1.24;
-      let closest = -1;
-      let closestDist = hitRadius;
-      for (let i = 0; i < this.nodePositions.length; i++) {
-        const p = this.nodePositions[i];
-        const d = Utils.dist(px, py, p.x, p.y);
-        if (d < closestDist) {
-          closestDist = d;
-          closest = i;
-        }
-      }
-      return closest;
+      return this.layout;
     }
 
     render(dt, state) {
@@ -895,32 +1025,22 @@
       const ctx = this.ctx;
       ctx.clearRect(0, 0, this.width, this.height);
 
-      // Background subtle ambient rings, floating keys & dust motes
       if (state.particlesEnabled) {
         this._drawAmbientBackdrop(ctx, state.isMenuScreen);
       }
 
-      if (!state.level) return;
-      this.syncNodePositions(state.level);
+      const engine = state.engine;
+      if (!engine) return;
 
-      // Draw soft board vignette pedestal
-      this._drawBoardHalo(ctx);
-
-      // Draw chain links between connected rings
-      this._drawChains(ctx, state);
-
-      // Draw rings & target emblems
-      this._drawNodes(ctx, state);
-
-      // Draw particles & ripples behind dragged key
+      const layout = this.computeGridLayout(engine.rows, engine.cols);
+      this._drawBoardFrame(ctx, layout);
+      this._drawTiles(ctx, layout, engine);
+      this._drawCrates(ctx, dt, layout, engine);
+      this._drawCollectibleKeys(ctx, layout, engine);
       this.particles.draw(ctx);
 
-      // Draw keys (stationary, sliding, and dragged on top)
-      this._drawKeys(ctx, state);
-
-      // Draw playable Vault Explorer character
       if (state.player && state.player.initialized && !state.isMenuScreen) {
-        this._drawPlayer(ctx, state.player, state.heldKeyId);
+        this._drawPlayer(ctx, state.player, engine.activeKeyId);
       }
     }
 
@@ -936,36 +1056,19 @@
         ctx.stroke();
       }
 
-      // Floating relic keys (stronger presence on menu screens, subtle during gameplay)
-      const keyAlphaMult = isMenuScreen ? 1.35 : 0.45;
+      const keyAlphaMult = isMenuScreen ? 1.35 : 0.32;
       for (const fk of this.floatingKeys) {
         const kx = (((fk.x + this.time * fk.vx) % 1.14) + 1.14) % 1.14 - 0.07;
         const ky = (((fk.y + this.time * fk.vy) % 1.14) + 1.14) % 1.14 - 0.07;
         const bobX = Math.sin(this.time * 0.9 + fk.phase) * 8;
         const angle = fk.rot + this.time * fk.rotSpeed;
-        const style = KEY_STYLES[fk.styleId];
 
         ctx.save();
         ctx.globalAlpha = fk.alpha * keyAlphaMult;
-        this._drawKey(
-          ctx,
-          fk.styleId,
-          kx * this.width + bobX,
-          ky * this.height,
-          fk.scale,
-          angle,
-          false,
-          false
-        );
-        // Soft ambient rim glint
-        ctx.beginPath();
-        ctx.arc(kx * this.width + bobX, ky * this.height, 2, 0, Math.PI * 2);
-        ctx.fillStyle = style.light;
-        ctx.fill();
+        this._drawKeyIcon(ctx, fk.styleId, kx * this.width + bobX, ky * this.height, 20 * fk.scale, angle, false);
         ctx.restore();
       }
 
-      // Drifting candlelit dust motes
       for (const m of this.ambientMotes) {
         const mx = (((m.x + this.time * m.vx) % 1) + 1) % 1 * this.width;
         const my = (((m.y + this.time * m.vy) % 1) + 1) % 1 * this.height;
@@ -978,295 +1081,269 @@
       ctx.restore();
     }
 
-    _drawBoardHalo(ctx) {
-      const cx = this.boardRect.x + this.boardRect.w / 2;
-      const cy = this.boardRect.y + this.boardRect.h / 2;
-      const rad = Math.max(this.boardRect.w, this.boardRect.h) * 0.68;
+    _drawBoardFrame(ctx, layout) {
+      const bw = layout.cols * layout.tileSize;
+      const bh = layout.rows * layout.tileSize;
+      const pad = 10;
 
-      // Candlelit chamber spotlight
-      const grad = ctx.createRadialGradient(cx, cy, 12, cx, cy, rad);
-      grad.addColorStop(0, 'rgba(38, 49, 72, 0.34)');
-      grad.addColorStop(0.55, 'rgba(19, 26, 39, 0.16)');
-      grad.addColorStop(1, 'rgba(6, 8, 13, 0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, this.width, this.height);
-
-      // Subtle engraved vault dial & compass ticks behind the chain mechanism
-      const dialRadius = Math.min(this.boardRect.w, this.boardRect.h) * 0.56;
       ctx.save();
-      ctx.translate(cx, cy);
+      // Chamber drop shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.56)';
+      this._roundRect(ctx, layout.originX - pad, layout.originY - pad + 6, bw + pad * 2, bh + pad * 2, 14);
+      ctx.fill();
 
-      ctx.beginPath();
-      ctx.arc(0, 0, dialRadius, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(212, 166, 86, 0.1)';
-      ctx.lineWidth = 1.2;
+      // Brass outer bezel
+      ctx.fillStyle = '#0a0e16';
+      ctx.strokeStyle = 'rgba(212, 166, 86, 0.34)';
+      ctx.lineWidth = 2;
+      this._roundRect(ctx, layout.originX - pad, layout.originY - pad, bw + pad * 2, bh + pad * 2, 14);
+      ctx.fill();
       ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(0, 0, dialRadius * 0.84, 0, Math.PI * 2);
-      ctx.setLineDash([2, 8]);
-      ctx.strokeStyle = 'rgba(212, 166, 86, 0.12)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // 12 subtle horological tick marks
-      for (let i = 0; i < 12; i++) {
-        const a = (Math.PI * 2 * i) / 12 + this.time * 0.015;
-        const inner = dialRadius - 5;
-        const outer = dialRadius + 3;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
-        ctx.lineTo(Math.cos(a) * outer, Math.sin(a) * outer);
-        ctx.strokeStyle = i % 3 === 0 ? 'rgba(247, 217, 146, 0.22)' : 'rgba(212, 166, 86, 0.1)';
-        ctx.lineWidth = i % 3 === 0 ? 1.6 : 1;
-        ctx.stroke();
-      }
-
       ctx.restore();
     }
 
-    _drawChains(ctx, state) {
-      const validSet = state.validTargetSet;
-      for (const [a, b] of state.level.edges) {
-        const pa = this.nodePositions[a];
-        const pb = this.nodePositions[b];
-        const isHighlighted =
-          (state.selectedNode === a && validSet.has(b)) ||
-          (state.selectedNode === b && validSet.has(a));
+    _drawTiles(ctx, layout, engine) {
+      const ts = layout.tileSize;
+      const exitUnlocked = engine.isExitUnlocked();
 
-        this._drawChainSegment(ctx, pa.x, pa.y, pb.x, pb.y, isHighlighted);
-      }
-    }
+      for (let r = 0; r < engine.rows; r++) {
+        for (let c = 0; c < engine.cols; c++) {
+          const x = layout.originX + c * ts;
+          const y = layout.originY + r * ts;
+          const cell = engine.baseGrid[r][c];
 
-    _drawChainSegment(ctx, x1, y1, x2, y2, highlighted) {
-      const dx = x2 - x1;
-      const dy = y2 - y1;
-      const length = Math.hypot(dx, dy);
-      if (length < 1) return;
-      const angle = Math.atan2(dy, dx);
-      const linkSpacing = 18;
-      const count = Math.max(2, Math.floor((length - this.nodeRadius * 1.4) / linkSpacing));
+          if (cell === '#') {
+            this._drawWallTile(ctx, x, y, ts);
+            continue;
+          }
 
-      ctx.save();
-      ctx.translate(x1, y1);
-      ctx.rotate(angle);
+          // Walkable slate pathway
+          this._drawFloorTile(ctx, x, y, ts, (r + c) % 2 === 0);
 
-      // Subtle base shadow line
-      ctx.beginPath();
-      ctx.moveTo(this.nodeRadius * 0.72, 2);
-      ctx.lineTo(length - this.nodeRadius * 0.72, 2);
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.42)';
-      ctx.lineWidth = 8;
-      ctx.lineCap = 'round';
-      ctx.stroke();
+          if (cell === '^') {
+            this._drawPressurePlate(ctx, x, y, ts, engine.platesActive);
+          } else if (cell === '=') {
+            this._drawMechanicalBarrier(ctx, x, y, ts, engine.platesActive);
+          } else if (cell === 'X') {
+            this._drawExitTile(ctx, x, y, ts, exitUnlocked);
+          }
 
-      // Core steel cable under links
-      ctx.beginPath();
-      ctx.moveTo(this.nodeRadius * 0.72, 0);
-      ctx.lineTo(length - this.nodeRadius * 0.72, 0);
-      ctx.strokeStyle = highlighted ? 'rgba(248, 223, 162, 0.55)' : 'rgba(130, 146, 173, 0.25)';
-      ctx.lineWidth = highlighted ? 5 : 4;
-      ctx.lineCap = 'round';
-      ctx.stroke();
-
-      // Individual oval chain links
-      const startOffset = this.nodeRadius * 0.85;
-      const usable = length - startOffset * 2;
-      for (let i = 0; i <= count; i++) {
-        const lx = startOffset + (usable * i) / count;
-        const isFlat = i % 2 === 0;
-        ctx.beginPath();
-        if (isFlat) {
-          ctx.ellipse(lx, 0, 8.5, 4.4, 0, 0, Math.PI * 2);
-          ctx.strokeStyle = highlighted ? '#f8dfa2' : '#7a879e';
-          ctx.lineWidth = 2.4;
-        } else {
-          ctx.moveTo(lx - 6.5, 0);
-          ctx.lineTo(lx + 6.5, 0);
-          ctx.strokeStyle = highlighted ? '#e8b95b' : '#aeb9cc';
-          ctx.lineWidth = 3.2;
-          ctx.lineCap = 'round';
+          const gate = engine.getGateAt(r, c);
+          if (gate) {
+            this._drawGateTile(ctx, x, y, ts, gate);
+          }
         }
-        ctx.stroke();
       }
+    }
 
+    _drawFloorTile(ctx, x, y, ts, alt) {
+      ctx.fillStyle = alt ? '#131a27' : '#101622';
+      ctx.fillRect(x, y, ts, ts);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, ts - 1, ts - 1);
+    }
+
+    _drawWallTile(ctx, x, y, ts) {
+      const grad = ctx.createLinearGradient(x, y, x + ts, y + ts);
+      grad.addColorStop(0, '#263144');
+      grad.addColorStop(1, '#141a26');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, ts, ts);
+
+      // Top highlight & masonry bevel
+      ctx.fillStyle = 'rgba(247, 217, 146, 0.08)';
+      ctx.fillRect(x + 1, y + 1, ts - 2, 3);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+      ctx.fillRect(x + 1, y + ts - 4, ts - 2, 3);
+
+      ctx.strokeStyle = 'rgba(212, 166, 86, 0.14)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 1.5, y + 1.5, ts - 3, ts - 3);
+    }
+
+    _drawPressurePlate(ctx, x, y, ts, active) {
+      const cx = x + ts * 0.5;
+      const cy = y + ts * 0.5;
+      const r = ts * 0.34;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = active ? 'rgba(79, 209, 157, 0.25)' : 'rgba(212, 166, 86, 0.12)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = active ? '#4fd19d' : '#d4a656';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.45, 0, Math.PI * 2);
+      ctx.fillStyle = active ? '#4fd19d' : '#7a551c';
+      ctx.fill();
       ctx.restore();
     }
 
-    _drawNodes(ctx, state) {
-      const pulse = 0.5 + 0.5 * Math.sin(this.time * 5.2);
+    _drawMechanicalBarrier(ctx, x, y, ts, open) {
+      ctx.save();
+      if (open) {
+        // Retracted floor slots
+        ctx.strokeStyle = 'rgba(79, 209, 157, 0.35)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 4]);
+        ctx.strokeRect(x + 5, y + 5, ts - 10, ts - 10);
+        ctx.setLineDash([]);
+      } else {
+        // Solid iron laser/barricade
+        ctx.fillStyle = 'rgba(224, 97, 85, 0.16)';
+        ctx.fillRect(x + 3, y + 3, ts - 6, ts - 6);
+        ctx.strokeStyle = '#e06155';
+        ctx.lineWidth = 2.4;
+        for (let i = 1; i <= 3; i++) {
+          const ly = y + (ts * i) / 4;
+          ctx.beginPath();
+          ctx.moveTo(x + 6, ly);
+          ctx.lineTo(x + ts - 6, ly);
+          ctx.stroke();
+        }
+        ctx.strokeRect(x + 4, y + 4, ts - 8, ts - 8);
+      }
+      ctx.restore();
+    }
 
-      for (let i = 0; i < state.level.nodes.length; i++) {
-        const node = state.level.nodes[i];
-        const pos = this.nodePositions[i];
-        const targetStyle = node.target ? KEY_STYLES[node.target] : null;
-        const isMatched = Boolean(targetStyle && state.keys[i] === node.target);
-        const isValidDest = state.validTargetSet.has(i);
-        const isHoveredDest = isValidDest && state.hoverNode === i;
-        const isSelected = state.selectedNode === i;
-        const r = this.nodeRadius;
+    _drawGateTile(ctx, x, y, ts, gate) {
+      const style = KEY_STYLES[gate.id];
+      const cx = x + ts * 0.5;
+      const cy = y + ts * 0.5;
+
+      ctx.save();
+      if (gate.unlocked) {
+        // Open archway outline
+        ctx.strokeStyle = style.mid;
+        ctx.globalAlpha = 0.35;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 4, y + 4, ts - 8, ts - 8);
+        ctx.restore();
+        return;
+      }
+
+      // Locked color-coded vault gate
+      const grad = ctx.createLinearGradient(x, y, x + ts, y + ts);
+      grad.addColorStop(0, style.dark);
+      grad.addColorStop(1, '#0d121c');
+      ctx.fillStyle = grad;
+      this._roundRect(ctx, x + 3, y + 3, ts - 6, ts - 6, 7);
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = style.mid;
+      ctx.stroke();
+
+      // Emblem lock sigil in center
+      this._drawSymbol(ctx, style.symbol, cx, cy, ts * 0.2, style.light);
+      ctx.restore();
+    }
+
+    _drawExitTile(ctx, x, y, ts, unlocked) {
+      const cx = x + ts * 0.5;
+      const cy = y + ts * 0.5;
+      const pulse = 0.5 + 0.5 * Math.sin(this.time * 4.5);
+
+      ctx.save();
+      if (unlocked) {
+        const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, ts * 0.65);
+        glow.addColorStop(0, 'rgba(79, 209, 157, 0.48)');
+        glow.addColorStop(1, 'rgba(79, 209, 157, 0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(x - 6, y - 6, ts + 12, ts + 12);
+      }
+
+      ctx.fillStyle = unlocked ? 'rgba(79, 209, 157, 0.18)' : 'rgba(224, 97, 85, 0.12)';
+      this._roundRect(ctx, x + 4, y + 4, ts - 8, ts - 8, 8);
+      ctx.fill();
+
+      ctx.lineWidth = unlocked ? 2.5 + pulse : 2;
+      ctx.strokeStyle = unlocked ? '#4fd19d' : '#d4a656';
+      ctx.stroke();
+
+      // Portal arch icon
+      ctx.beginPath();
+      ctx.arc(cx, cy + ts * 0.04, ts * 0.22, Math.PI, 0);
+      ctx.lineTo(cx + ts * 0.22, cy + ts * 0.24);
+      ctx.lineTo(cx - ts * 0.22, cy + ts * 0.24);
+      ctx.closePath();
+      ctx.fillStyle = unlocked ? '#4fd19d' : 'rgba(212, 166, 86, 0.45)';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    _drawCrates(ctx, dt, layout, engine) {
+      const ts = layout.tileSize;
+      const speed = 1 - Math.exp(-18 * dt);
+
+      for (const crate of engine.crates) {
+        crate.drawR = Utils.lerp(crate.drawR, crate.r, speed);
+        crate.drawC = Utils.lerp(crate.drawC, crate.c, speed);
+
+        const x = layout.originX + crate.drawC * ts + 4;
+        const y = layout.originY + crate.drawR * ts + 4;
+        const s = ts - 8;
 
         ctx.save();
-        ctx.translate(pos.x, pos.y);
+        const grad = ctx.createLinearGradient(x, y, x + s, y + s);
+        grad.addColorStop(0, '#c8963e');
+        grad.addColorStop(0.55, '#8c6220');
+        grad.addColorStop(1, '#54380e');
 
-        // Drop shadow under ring plate
-        ctx.beginPath();
-        ctx.arc(0, 5, r + 2, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+        ctx.fillStyle = grad;
+        this._roundRect(ctx, x, y, s, s, 6);
         ctx.fill();
-
-        // Pulsing ring halo for valid empty destinations
-        if (isValidDest) {
-          ctx.beginPath();
-          ctx.arc(0, 0, r + 7 + pulse * 5, 0, Math.PI * 2);
-          ctx.strokeStyle = isHoveredDest ? 'rgba(248, 223, 162, 0.92)' : 'rgba(232, 185, 91, 0.58)';
-          ctx.lineWidth = isHoveredDest ? 3.5 : 2.5;
-          ctx.stroke();
-        }
-
-        // Glow when key matches its lock ring
-        if (isMatched && targetStyle) {
-          const glowGrad = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, r + 18);
-          glowGrad.addColorStop(0, targetStyle.glow);
-          glowGrad.addColorStop(1, 'rgba(0,0,0,0)');
-          ctx.fillStyle = glowGrad;
-          ctx.beginPath();
-          ctx.arc(0, 0, r + 18, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        // Recessed velvet well inside ring
-        const wellGrad = ctx.createRadialGradient(0, -r * 0.25, 4, 0, 0, r);
-        wellGrad.addColorStop(0, isHoveredDest ? '#2a3954' : '#1b2435');
-        wellGrad.addColorStop(1, '#0e141e');
-        ctx.beginPath();
-        ctx.arc(0, 0, r, 0, Math.PI * 2);
-        ctx.fillStyle = wellGrad;
-        ctx.fill();
-
-        // Outer metallic ring bezel
-        ctx.beginPath();
-        ctx.arc(0, 0, r, 0, Math.PI * 2);
-        if (isMatched && targetStyle) {
-          ctx.strokeStyle = targetStyle.light;
-          ctx.lineWidth = 5;
-        } else if (targetStyle) {
-          ctx.strokeStyle = targetStyle.mid;
-          ctx.lineWidth = 4.2;
-        } else if (isSelected || isHoveredDest) {
-          ctx.strokeStyle = '#f8dfa2';
-          ctx.lineWidth = 4;
-        } else {
-          ctx.strokeStyle = '#607089';
-          ctx.lineWidth = 3.5;
-        }
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#fae2a5';
         ctx.stroke();
 
-        // Inner dashed brass accent on spare (non-target) rings
-        if (!targetStyle) {
-          ctx.beginPath();
-          ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
-          ctx.setLineDash([4, 5]);
-          ctx.strokeStyle = isValidDest ? 'rgba(248, 223, 162, 0.55)' : 'rgba(130, 148, 178, 0.26)';
-          ctx.lineWidth = 1.6;
-          ctx.stroke();
-          ctx.setLineDash([]);
-        } else {
-          // Subtle target emblem etched inside the lock ring
-          ctx.globalAlpha = isMatched ? 0.35 : 0.78;
-          this._drawSymbol(ctx, targetStyle.symbol, 0, 0, r * 0.36, targetStyle.mid);
-          ctx.globalAlpha = 1;
-        }
-
+        // Cross-brace
+        ctx.strokeStyle = 'rgba(20, 14, 5, 0.55)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x + 4, y + 4);
+        ctx.lineTo(x + s - 4, y + s - 4);
+        ctx.moveTo(x + s - 4, y + 4);
+        ctx.lineTo(x + 4, y + s - 4);
+        ctx.stroke();
         ctx.restore();
       }
     }
 
-    _drawKeys(ctx, state) {
-      let draggedEntry = null;
+    _drawCollectibleKeys(ctx, layout, engine) {
+      const ts = layout.tileSize;
+      const bob = Math.sin(this.time * 3.8) * 3;
 
-      for (let i = 0; i < state.keys.length; i++) {
-        const keyId = state.keys[i];
-        if (!keyId) continue;
+      for (const k of engine.keysOnFloor) {
+        if (k.collected) continue;
+        const cx = layout.originX + (k.c + 0.5) * ts;
+        const cy = layout.originY + (k.r + 0.5) * ts + bob;
+        const style = KEY_STYLES[k.id];
 
-        const basePos = this.nodePositions[i];
-        let x = basePos.x;
-        let y = basePos.y;
-        let scale = 1;
-        let angle = -0.35;
+        ctx.save();
+        const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, ts * 0.48);
+        glow.addColorStop(0, style.glow);
+        glow.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(cx, cy, ts * 0.48, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
 
-        // Check active slide animation
-        const anim = state.slideAnim;
-        if (anim && anim.to === i) {
-          const fromPos = this.nodePositions[anim.from];
-          const t = Utils.easeOutCubic(Utils.clamp(anim.elapsed / anim.duration, 0, 1));
-          x = Utils.lerp(fromPos.x, basePos.x, t);
-          y = Utils.lerp(fromPos.y, basePos.y, t);
-          scale = 1 + Math.sin(t * Math.PI) * 0.14;
-        }
-
-        // Handle active pointer drag on top layer
-        if (state.dragNode === i && state.dragPos) {
-          draggedEntry = { keyId, x: state.dragPos.x, y: state.dragPos.y, scale: 1.15, angle: -0.2 };
-          continue;
-        }
-
-        const isSelected = state.selectedNode === i;
-        const isMatched = state.level.nodes[i].target === keyId;
-        if (isSelected) {
-          scale = 1.1 + Math.sin(this.time * 6) * 0.03;
-          angle = -0.22 + Math.sin(this.time * 4) * 0.06;
-        } else if (state.hoverNode === i && !state.completed) {
-          scale = 1.06;
-        }
-
-        this._drawKey(ctx, keyId, x, y, scale, angle, isSelected, isMatched);
-      }
-
-      if (draggedEntry) {
-        this._drawKey(
-          ctx,
-          draggedEntry.keyId,
-          draggedEntry.x,
-          draggedEntry.y,
-          draggedEntry.scale,
-          draggedEntry.angle,
-          true,
-          false
-        );
+        this._drawKeyIcon(ctx, k.id, cx, cy, ts * 0.34, -0.35 + Math.sin(this.time * 2) * 0.08, true);
       }
     }
 
-    _drawKey(ctx, keyId, x, y, scale, angle, selected, matched) {
+    _drawKeyIcon(ctx, keyId, x, y, r, angle, withGlow) {
       const style = KEY_STYLES[keyId];
       if (!style) return;
-      const r = this.nodeRadius * 0.72;
 
       ctx.save();
       ctx.translate(x, y);
-      ctx.scale(scale, scale);
-
-      // Selection aura
-      if (selected) {
-        ctx.beginPath();
-        ctx.arc(0, 0, r * 1.18, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(248, 223, 162, 0.85)';
-        ctx.lineWidth = 2.6;
-        ctx.stroke();
-      }
-
       ctx.rotate(angle);
 
-      // Shadow
-      ctx.save();
-      ctx.translate(0, 5);
-      this._traceKeyShape(ctx, r, style);
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
-      ctx.fill();
-      ctx.restore();
-
-      // Metallic gradient fill
       const grad = ctx.createLinearGradient(-r * 0.8, -r * 0.6, r * 0.9, r * 0.6);
       grad.addColorStop(0, style.light);
       grad.addColorStop(0.5, style.mid);
@@ -1274,22 +1351,22 @@
 
       this._traceKeyShape(ctx, r, style);
       ctx.fillStyle = grad;
+      if (withGlow) {
+        ctx.shadowColor = style.glow;
+        ctx.shadowBlur = 8;
+      }
       ctx.fill();
-      ctx.lineWidth = matched ? 2.2 : 1.6;
-      ctx.strokeStyle = matched ? '#ffffff' : 'rgba(15, 18, 24, 0.55)';
+      ctx.shadowBlur = 0;
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = 'rgba(12, 16, 24, 0.7)';
       ctx.stroke();
 
-      // Key bow center cutout + emblem
       ctx.beginPath();
-      ctx.arc(-r * 0.46, 0, r * 0.34, 0, Math.PI * 2);
-      ctx.fillStyle = '#121926';
+      ctx.arc(-r * 0.46, 0, r * 0.32, 0, Math.PI * 2);
+      ctx.fillStyle = '#0f1520';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
 
-      this._drawSymbol(ctx, style.symbol, -r * 0.46, 0, r * 0.19, style.light);
-
+      this._drawSymbol(ctx, style.symbol, -r * 0.46, 0, r * 0.17, style.light);
       ctx.restore();
     }
 
@@ -1297,22 +1374,20 @@
       const bowX = -r * 0.46;
       const bowR = r * 0.62;
       const bladeStart = bowX + bowR * 0.72;
-      const bladeEnd = r * 1.15;
+      const bladeEnd = r * 1.12;
       const bladeHalfH = r * 0.16;
 
       ctx.beginPath();
-      // Key bow (circular head)
       ctx.arc(bowX, 0, bowR, 0, Math.PI * 2);
-      // Key shaft
       ctx.rect(bladeStart, -bladeHalfH, bladeEnd - bladeStart, bladeHalfH * 2);
-      // Key teeth
+
       const toothCount = style.teeth.length;
       const toothSpan = (bladeEnd - bladeStart) * 0.58;
       const toothStart = bladeEnd - toothSpan - r * 0.04;
       const toothW = (toothSpan / toothCount) * 0.62;
       for (let i = 0; i < toothCount; i++) {
         const tx = toothStart + (i * toothSpan) / toothCount;
-        const th = r * 0.36 * style.teeth[i];
+        const th = r * 0.35 * style.teeth[i];
         ctx.rect(tx, bladeHalfH - 1, toothW, th);
       }
     }
@@ -1343,49 +1418,58 @@
       ctx.restore();
     }
 
+    _roundRect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    }
+
     _drawPlayer(ctx, player, heldKeyId) {
       const r = player.radius;
       const bob = player.isMoving
-        ? Math.abs(Math.sin(player.walkPhase)) * -3.5
-        : Math.sin(player.idlePhase) * 1.8;
-      const leanX = player.isMoving ? player.facingX * 2.2 : 0;
-      const leanY = player.isMoving ? player.facingY * 1.5 : 0;
+        ? Math.abs(Math.sin(player.walkPhase)) * -3.2
+        : Math.sin(player.idlePhase) * 1.6;
+      const leanX = player.isMoving ? player.facingX * 2 : 0;
+      const leanY = player.isMoving ? player.facingY * 1.4 : 0;
 
       ctx.save();
       ctx.translate(player.x, player.y);
 
-      // Soft brass lantern aura on the arena floor
-      const aura = ctx.createRadialGradient(0, 2, 2, 0, 2, r * 2.3);
+      const aura = ctx.createRadialGradient(0, 2, 2, 0, 2, r * 2.4);
       aura.addColorStop(0, 'rgba(247, 217, 146, 0.24)');
       aura.addColorStop(1, 'rgba(247, 217, 146, 0)');
       ctx.fillStyle = aura;
       ctx.beginPath();
-      ctx.arc(0, 2, r * 2.3, 0, Math.PI * 2);
+      ctx.arc(0, 2, r * 2.4, 0, Math.PI * 2);
       ctx.fill();
 
-      // Ground shadow (scales slightly with walk bob)
       const shadowScale = 1 - Math.abs(bob) * 0.03;
       ctx.beginPath();
       ctx.ellipse(0, r * 0.85, r * 0.86 * shadowScale, r * 0.36 * shadowScale, 0, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.52)';
       ctx.fill();
 
-      // Apply idle/walk bob & directional lean
       ctx.translate(leanX, bob + leanY);
 
-      // Subtle directional facing indicator ring on floor
       const faceAngle = Math.atan2(player.facingY, player.facingX);
       ctx.save();
       ctx.rotate(faceAngle);
       ctx.beginPath();
-      ctx.arc(0, 0, r * 1.16, -0.55, 0.55);
-      ctx.strokeStyle = 'rgba(247, 217, 146, 0.45)';
+      ctx.arc(0, 0, r * 1.18, -0.55, 0.55);
+      ctx.strokeStyle = 'rgba(247, 217, 146, 0.5)';
       ctx.lineWidth = 2;
       ctx.lineCap = 'round';
       ctx.stroke();
       ctx.restore();
 
-      // Explorer cloak / body
       const cloakGrad = ctx.createLinearGradient(-r, -r, r, r);
       cloakGrad.addColorStop(0, '#2a4d5c');
       cloakGrad.addColorStop(0.55, '#172b38');
@@ -1399,7 +1483,6 @@
       ctx.strokeStyle = '#d4a656';
       ctx.stroke();
 
-      // Inner hood / brass collar rim
       ctx.beginPath();
       ctx.arc(0, -r * 0.06, r * 0.68, 0, Math.PI * 2);
       ctx.fillStyle = '#0c121b';
@@ -1408,7 +1491,6 @@
       ctx.strokeStyle = 'rgba(247, 217, 146, 0.42)';
       ctx.stroke();
 
-      // Directional glowing visor eyes
       const eyeOffsetX = player.facingX * (r * 0.28);
       const eyeOffsetY = player.facingY * (r * 0.24) - r * 0.04;
       const perpX = -player.facingY * (r * 0.2);
@@ -1424,7 +1506,6 @@
       ctx.fill();
       ctx.shadowBlur = 0;
 
-      // Held-key gem badge on satchel if a key is currently selected
       if (heldKeyId && KEY_STYLES[heldKeyId]) {
         const style = KEY_STYLES[heldKeyId];
         ctx.beginPath();
@@ -1441,16 +1522,15 @@
   }
 
   /* ------------------------------------------------------------------------
-     10. InputHandler (Pointer + Keyboard)
+     11. InputHandler (WASD / Arrow Keys + Touch/Pointer Directional Support)
      ------------------------------------------------------------------------ */
   class InputHandler {
     constructor(canvas, callbacks) {
       this.canvas = canvas;
       this.cb = callbacks;
-      this.activePointerId = null;
-      this.startPos = null;
-      this.dragging = false;
       this.keysDown = new Set();
+      this.pointerDir = null;
+      this.activePointerId = null;
 
       this._onPointerDown = this._onPointerDown.bind(this);
       this._onPointerMove = this._onPointerMove.bind(this);
@@ -1470,42 +1550,27 @@
 
     _getCanvasPoint(ev) {
       const rect = this.canvas.getBoundingClientRect();
-      return {
-        x: ev.clientX - rect.left,
-        y: ev.clientY - rect.top
-      };
+      return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
     }
 
     _onPointerDown(ev) {
       if (this.activePointerId !== null) return;
       if (ev.button !== 0 && ev.pointerType === 'mouse') return;
       this.activePointerId = ev.pointerId;
-      const pt = this._getCanvasPoint(ev);
-      this.startPos = pt;
-      this.dragging = false;
-      this.cb.onPointerDown(pt.x, pt.y);
+      this.pointerDir = this._getCanvasPoint(ev);
+      this.cb.onPointerStart();
     }
 
     _onPointerMove(ev) {
-      const pt = this._getCanvasPoint(ev);
-      if (this.activePointerId === ev.pointerId && this.startPos) {
-        if (!this.dragging && Utils.dist(this.startPos.x, this.startPos.y, pt.x, pt.y) > 8) {
-          this.dragging = true;
-        }
-        this.cb.onPointerDrag(pt.x, pt.y, this.dragging);
-      } else {
-        this.cb.onPointerHover(pt.x, pt.y);
+      if (this.activePointerId === ev.pointerId) {
+        this.pointerDir = this._getCanvasPoint(ev);
       }
     }
 
     _onPointerUp(ev) {
       if (this.activePointerId !== ev.pointerId) return;
-      const pt = this._getCanvasPoint(ev);
-      const wasDragging = this.dragging;
       this.activePointerId = null;
-      this.startPos = null;
-      this.dragging = false;
-      this.cb.onPointerUp(pt.x, pt.y, wasDragging);
+      this.pointerDir = null;
     }
 
     _onKeyDown(ev) {
@@ -1526,21 +1591,34 @@
 
     _onBlur() {
       this.keysDown.clear();
+      this.pointerDir = null;
+      this.activePointerId = null;
     }
 
-    getMovementVector() {
+    getMovementVector(playerX, playerY) {
       let x = 0;
       let y = 0;
       if (this.keysDown.has('w') || this.keysDown.has('arrowup')) y -= 1;
       if (this.keysDown.has('s') || this.keysDown.has('arrowdown')) y += 1;
       if (this.keysDown.has('a') || this.keysDown.has('arrowleft')) x -= 1;
       if (this.keysDown.has('d') || this.keysDown.has('arrowright')) x += 1;
+
+      if (x === 0 && y === 0 && this.pointerDir) {
+        const dx = this.pointerDir.x - playerX;
+        const dy = this.pointerDir.y - playerY;
+        const d = Math.hypot(dx, dy);
+        if (d > 10) {
+          x = dx / d;
+          y = dy / d;
+        }
+      }
+
       return { x, y };
     }
   }
 
   /* ------------------------------------------------------------------------
-     11. UIManager (Overlays, HUD & Level Select)
+     12. UIManager (Overlays, HUD, Exit Gate & Key Inventory)
      ------------------------------------------------------------------------ */
   class UIManager {
     constructor() {
@@ -1651,12 +1729,6 @@
       return null;
     }
 
-    closeAllModals() {
-      for (const name of Object.keys(this.modals)) {
-        this.setModal(name, false);
-      }
-    }
-
     syncSettings({ soundEnabled, particlesEnabled, hintsEnabled }) {
       this.settingsEls.sound.setAttribute('aria-checked', soundEnabled ? 'true' : 'false');
       this.settingsEls.particles.setAttribute('aria-checked', particlesEnabled ? 'true' : 'false');
@@ -1683,33 +1755,31 @@
       this.hud.moves.textContent = String(engine.moves);
       this.hud.par.textContent = String(engine.level.par);
       this.hud.btnUndo.disabled = !engine.canUndo();
-      this.hintBar.textContent = engine.level.hint || 'Drag or tap a key to slide it along a chain.';
+      this.hintBar.textContent = engine.level.hint || 'Use WASD or Arrow keys to navigate the chamber.';
     }
 
     updateTimer(seconds) {
       this.hud.timer.textContent = Utils.formatTime(seconds);
     }
 
-    updateArenaPanel(engine, selectedNode, onSelectKeyNode) {
+    updateArenaPanel(engine, onSelectActiveKey) {
       const { matched, totalTargets } = engine.getMatchProgress();
-      const isUnlocked = engine.completed || (totalTargets > 0 && matched === totalTargets);
+      const isUnlocked = engine.isExitUnlocked();
 
-      // 1. Locked Exit Gate & Seal Pins
+      // 1. Locked Exit Gate
       this.arena.exitGate.classList.toggle('is-unlocked', isUnlocked);
       this.arena.exitBadge.textContent = isUnlocked ? 'UNLOCKED' : 'SEALED';
       this.arena.exitDesc.textContent = isUnlocked
-        ? 'All seals aligned. Chamber vault is open!'
-        : `Align ${totalTargets - matched} more ${totalTargets - matched === 1 ? 'key' : 'keys'} to unseal the exit.`;
+        ? 'Exit unsealed! Walk into the portal to escape.'
+        : `Unlock ${totalTargets - matched} more ${totalTargets - matched === 1 ? 'gate' : 'gates'} to open the exit.`;
 
       this.arena.exitPins.innerHTML = '';
-      engine.level.nodes.forEach((node, idx) => {
-        if (!node.target) return;
-        const style = KEY_STYLES[node.target];
-        const lit = engine.keys[idx] === node.target;
+      engine.gates.forEach((gate) => {
+        const style = KEY_STYLES[gate.id];
         const pin = document.createElement('span');
-        pin.className = `exit-pin${lit ? ' is-lit' : ''}`;
-        pin.title = `${style.label} Lock: ${lit ? 'Unlocked' : 'Sealed'}`;
-        if (lit) {
+        pin.className = `exit-pin${gate.unlocked ? ' is-lit' : ''}`;
+        pin.title = `${style.label} Gate: ${gate.unlocked ? 'Unlocked' : 'Locked'}`;
+        if (gate.unlocked) {
           pin.style.backgroundColor = style.mid;
           pin.style.borderColor = style.light;
           pin.style.boxShadow = `0 0 10px ${style.glow}`;
@@ -1720,62 +1790,51 @@
       });
 
       // 2. Key Collection & Inventory
-      this.arena.invCount.textContent = `${matched}/${totalTargets}`;
+      this.arena.invCount.textContent = `${engine.collectedKeys.size}/${engine.keysOnFloor.length}`;
       this.arena.invList.innerHTML = '';
 
-      const symbolGlyph = {
-        circle: '●',
-        diamond: '◆',
-        triangle: '▲',
-        square: '■'
-      };
-
-      for (let i = 0; i < engine.keys.length; i++) {
-        const keyId = engine.keys[i];
-        if (!keyId) continue;
-        const style = KEY_STYLES[keyId];
-        const isMatched = engine.level.nodes[i].target === keyId;
-        const isSelected = selectedNode === i;
+      engine.keysOnFloor.forEach((k) => {
+        const style = KEY_STYLES[k.id];
+        const gate = engine.gates.find((g) => g.id === k.id);
+        const gateOpened = gate ? gate.unlocked : false;
+        const isHeld = engine.collectedKeys.has(k.id) && !gateOpened;
+        const isSelected = engine.activeKeyId === k.id;
 
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = `inv-key${isMatched ? ' is-locked' : ''}${isSelected ? ' is-selected' : ''}`;
+        btn.className = `inv-key${gateOpened ? ' is-locked' : ''}${isSelected ? ' is-selected' : ''}`;
         btn.setAttribute('role', 'listitem');
         btn.innerHTML = `
-          <span class="inv-key__swatch" style="background: linear-gradient(135deg, ${style.light}, ${style.mid}); box-shadow: 0 0 8px ${style.glow};">${symbolGlyph[style.symbol] || '●'}</span>
+          <span class="inv-key__swatch" style="background: linear-gradient(135deg, ${style.light}, ${style.mid}); box-shadow: 0 0 8px ${style.glow};">${style.glyph}</span>
           <span class="inv-key__info">
             <span class="inv-key__name">${style.label} Key</span>
-            <span class="inv-key__state">${isMatched ? 'Locked ✓' : isSelected ? 'Held' : 'On Chain'}</span>
+            <span class="inv-key__state">${gateOpened ? 'Used ✓' : isHeld ? 'In Bag' : 'In Arena'}</span>
           </span>
         `;
-        btn.addEventListener('click', () => onSelectKeyNode(i));
+        btn.addEventListener('click', () => onSelectActiveKey(k.id));
         this.arena.invList.appendChild(btn);
-      }
+      });
 
-      // 3. Player Area (Active Selection)
-      const heldKeyId = selectedNode !== -1 ? engine.keys[selectedNode] : null;
-      if (heldKeyId && KEY_STYLES[heldKeyId]) {
-        const style = KEY_STYLES[heldKeyId];
-        const validMoves = engine.getValidTargets(selectedNode).length;
-        this.arena.playerCap.textContent = `${validMoves} ${validMoves === 1 ? 'link' : 'links'}`;
-        this.arena.playerIcon.textContent = symbolGlyph[style.symbol] || '●';
-        this.arena.playerIcon.style.background = `linear-gradient(135deg, ${style.light}, ${style.mid})`;
+      // 3. Player Area
+      const activeStyle = engine.activeKeyId ? KEY_STYLES[engine.activeKeyId] : null;
+      if (activeStyle) {
+        this.arena.playerCap.textContent = 'Equipped';
+        this.arena.playerIcon.textContent = activeStyle.glyph;
+        this.arena.playerIcon.style.background = `linear-gradient(135deg, ${activeStyle.light}, ${activeStyle.mid})`;
         this.arena.playerIcon.style.color = '#0b0e14';
-        this.arena.playerIcon.style.borderColor = style.light;
-        this.arena.playerName.textContent = `${style.label} Relic Key`;
-        this.arena.playerHint.textContent = validMoves > 0
-          ? 'Tap a highlighted empty ring to slide'
-          : 'No open adjacent rings — move another key first';
+        this.arena.playerIcon.style.borderColor = activeStyle.light;
+        this.arena.playerName.textContent = `${activeStyle.label} Relic Key`;
+        this.arena.playerHint.textContent = `Walk into the ${activeStyle.label} Gate to unlock it`;
       } else {
-        this.arena.playerCap.textContent = isUnlocked ? 'Cleared' : 'Ready';
-        this.arena.playerIcon.textContent = '—';
+        this.arena.playerCap.textContent = isUnlocked ? 'Escape!' : `${engine.collectedKeys.size} Keys`;
+        this.arena.playerIcon.textContent = isUnlocked ? '✓' : '—';
         this.arena.playerIcon.style.background = '';
         this.arena.playerIcon.style.color = '';
         this.arena.playerIcon.style.borderColor = '';
-        this.arena.playerName.textContent = isUnlocked ? 'Chamber Unsealed' : 'No Key Held';
+        this.arena.playerName.textContent = isUnlocked ? 'Exit Unsealed' : 'Explorer Ready';
         this.arena.playerHint.textContent = isUnlocked
-          ? 'Proceeding to next chamber...'
-          : 'Tap a key on the chain or in your collection';
+          ? 'Step onto the glowing green exit portal'
+          : 'WASD / Arrows or tap-hold to explore';
       }
     }
 
@@ -1827,7 +1886,7 @@
     }
 
     showComplete({ level, moves, stars, record, hasNext }) {
-      this.complete.badge.textContent = hasNext ? 'UNLOCKED' : 'ALL COMPLETE';
+      this.complete.badge.textContent = hasNext ? 'CHAMBER CLEARED' : 'ALL CHAMBERS CLEARED';
       this.complete.title.textContent = level.name;
       this.complete.moves.textContent = String(moves);
       this.complete.par.textContent = String(level.par);
@@ -1844,7 +1903,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     12. GameApp (Main Controller & Loop)
+     13. GameApp (Main Controller & Loop)
      ------------------------------------------------------------------------ */
   class GameApp {
     constructor() {
@@ -1860,12 +1919,8 @@
 
       this.screen = 'title';
       this.previousScreen = 'title';
-      this.selectedNode = -1;
-      this.hoverNode = -1;
-      this.dragNode = -1;
-      this.dragPos = null;
-      this.slideAnim = null;
       this.winTimer = null;
+      this.resetConfirmTimer = null;
       this.elapsedSeconds = 0;
       this.lastDisplayedSec = -1;
       this.lastTimestamp = 0;
@@ -1882,9 +1937,8 @@
       });
       this.ui.updateHUD(this.engine, this.storage.getScore());
       this.ui.updateTimer(0);
-      this.ui.updateArenaPanel(this.engine, this.selectedNode, (idx) => this._selectKeyFromInventory(idx));
+      this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
       this.ui.setScreen('title');
-      this.resetConfirmTimer = null;
 
       if ('ResizeObserver' in window) {
         this.resizeObserver = new ResizeObserver(() => this._handleResize());
@@ -1899,13 +1953,10 @@
     _handleResize() {
       const rect = this.stage.getBoundingClientRect();
       this.renderer.resize(rect.width, rect.height);
-      this.renderer.syncNodePositions(this.engine.level);
+      const prevTile = this.player.initialized ? this.player.getTile(this.renderer.layout) : this.engine.spawnTile;
+      const layout = this.renderer.computeGridLayout(this.engine.rows, this.engine.cols);
       if (this.player.initialized) {
-        this.player._resolveCollisions(
-          this.renderer.getArenaBounds(),
-          this.renderer.nodePositions,
-          this.renderer.nodeRadius
-        );
+        this.player.spawnAtTile(prevTile.r, prevTile.c, layout);
       }
     }
 
@@ -1920,26 +1971,14 @@
           this.startLevel(idx);
         });
       }
-      this._clearSelection();
     }
 
-    _clearSelection() {
-      this.selectedNode = -1;
-      this.dragNode = -1;
-      this.dragPos = null;
-      this.canvas.style.cursor = 'default';
-      if (this.ui) {
-        this.ui.updateArenaPanel(this.engine, this.selectedNode, (idx) => this._selectKeyFromInventory(idx));
-      }
-    }
-
-    _selectKeyFromInventory(nodeIdx) {
-      if (this.screen !== 'playing' || this.engine.completed) return;
-      if (!this.engine.keys[nodeIdx]) return;
+    _selectInventoryKey(keyId) {
+      if (this.screen !== 'playing' || !this.engine.collectedKeys.has(keyId)) return;
       this.sound.unlock();
-      this.selectedNode = nodeIdx;
-      this.sound.pickup();
-      this.ui.updateArenaPanel(this.engine, this.selectedNode, (idx) => this._selectKeyFromInventory(idx));
+      this.sound.click();
+      this.engine.activeKeyId = keyId;
+      this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
     }
 
     startLevel(index) {
@@ -1949,18 +1988,15 @@
       }
       this.engine.loadLevel(index);
       this.particles.clear();
-      this.slideAnim = null;
       this.elapsedSeconds = 0;
       this.lastDisplayedSec = 0;
-      this._clearSelection();
-      this.renderer.syncNodePositions(this.engine.level);
-      this.player.spawn(
-        this.renderer.getArenaBounds(),
-        this.renderer.nodePositions,
-        this.renderer.nodeRadius
-      );
+
+      const layout = this.renderer.computeGridLayout(this.engine.rows, this.engine.cols);
+      this.player.spawnAtTile(this.engine.spawnTile.r, this.engine.spawnTile.c, layout);
+
       this.ui.updateHUD(this.engine, this.storage.getScore());
       this.ui.updateTimer(0);
+      this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
       this._goTo('playing');
     }
 
@@ -1968,17 +2004,19 @@
       this.sound.unlock();
       this.sound.click();
       this.startLevel(this.engine.levelIndex);
-      this.ui.showToast('Level reset');
+      this.ui.showToast('Chamber reset');
     }
 
     undoMove() {
       if (this.screen !== 'playing') return;
       this.sound.unlock();
-      if (this.engine.undo()) {
+      const restoredTile = this.engine.undo();
+      if (restoredTile) {
         this.sound.click();
-        this.slideAnim = null;
-        this._clearSelection();
+        const layout = this.renderer.computeGridLayout(this.engine.rows, this.engine.cols);
+        this.player.spawnAtTile(restoredTile.r, restoredTile.c, layout);
         this.ui.updateHUD(this.engine, this.storage.getScore());
+        this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
       }
     }
 
@@ -2032,9 +2070,11 @@
       this.storage.resetProgress();
       this.engine.loadLevel(0);
       this.elapsedSeconds = 0;
+      const layout = this.renderer.computeGridLayout(this.engine.rows, this.engine.cols);
+      this.player.spawnAtTile(this.engine.spawnTile.r, this.engine.spawnTile.c, layout);
       this.ui.updateHUD(this.engine, this.storage.getScore());
       this.ui.updateTimer(0);
-      this.ui.updateArenaPanel(this.engine, -1, (idx) => this._selectKeyFromInventory(idx));
+      this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
       this.sound.click();
       this.ui.showToast('Progress reset');
     }
@@ -2139,150 +2179,10 @@
 
     _initInput() {
       this.input = new InputHandler(this.canvas, {
-        onPointerDown: (x, y) => this._handlePointerDown(x, y),
-        onPointerDrag: (x, y, isDragging) => this._handlePointerDrag(x, y, isDragging),
-        onPointerHover: (x, y) => this._handlePointerHover(x, y),
-        onPointerUp: (x, y, wasDragging) => this._handlePointerUp(x, y, wasDragging),
+        onPointerStart: () => this.sound.unlock(),
         onKeyDown: (key) => this._handleKeyDown(key),
         shouldPreventDefault: () => this.screen === 'playing' && !this.ui.getOpenModal()
       });
-    }
-
-    _handlePointerHover(x, y) {
-      if (this.screen !== 'playing' || this.engine.completed) {
-        this.hoverNode = -1;
-        this.canvas.style.cursor = 'default';
-        return;
-      }
-      const idx = this.renderer.hitTestNode(x, y);
-      this.hoverNode = idx;
-      if (idx !== -1 && (this.engine.keys[idx] || this.engine.canMove(this.selectedNode, idx))) {
-        this.canvas.style.cursor = 'pointer';
-      } else {
-        this.canvas.style.cursor = 'default';
-      }
-    }
-
-    _handlePointerDown(x, y) {
-      if (this.screen !== 'playing' || this.engine.completed) return;
-      this.sound.unlock();
-      const idx = this.renderer.hitTestNode(x, y);
-
-      if (idx === -1) {
-        this._clearSelection();
-        return;
-      }
-
-      // If a key is already selected and player taps a valid empty ring, move immediately
-      if (this.selectedNode !== -1 && this.engine.canMove(this.selectedNode, idx)) {
-        this._executeMove(this.selectedNode, idx);
-        return;
-      }
-
-      // Otherwise select / prepare drag if this ring has a key
-      if (this.engine.keys[idx]) {
-        this.selectedNode = idx;
-        this.dragNode = idx;
-        this.dragPos = { x, y };
-        this.canvas.style.cursor = 'grabbing';
-        this.sound.pickup();
-        this.ui.updateArenaPanel(this.engine, this.selectedNode, (i) => this._selectKeyFromInventory(i));
-      } else {
-        this._clearSelection();
-      }
-    }
-
-    _handlePointerDrag(x, y, isDragging) {
-      if (this.screen !== 'playing' || this.dragNode === -1) return;
-      this.hoverNode = this.renderer.hitTestNode(x, y);
-      if (isDragging) {
-        this.dragPos = { x, y };
-      }
-    }
-
-    _handlePointerUp(x, y, wasDragging) {
-      if (this.screen !== 'playing') return;
-      const from = this.dragNode;
-      this.dragNode = -1;
-      this.dragPos = null;
-      this.canvas.style.cursor = 'default';
-
-      if (from === -1) return;
-      if (!wasDragging) return; // Keep key selected for tap-to-move
-
-      const to = this.renderer.hitTestNode(x, y);
-      if (to === from) return;
-      if (to !== -1 && this.engine.canMove(from, to)) {
-        this._executeMove(from, to);
-      } else {
-        this.sound.invalid();
-        this.selectedNode = from;
-      }
-    }
-
-    _executeMove(from, to) {
-      const result = this.engine.move(from, to);
-      if (!result.ok) {
-        this.sound.invalid();
-        return;
-      }
-
-      this._clearSelection();
-      this.slideAnim = {
-        from,
-        to,
-        elapsed: 0,
-        duration: CONFIG.MOVE_ANIM_DURATION
-      };
-
-      const targetPos = this.renderer.nodePositions[to];
-      const style = KEY_STYLES[result.keyId];
-
-      if (result.matched) {
-        this.sound.match();
-        this.particles.spawnBurst(targetPos.x, targetPos.y, style.light, 16);
-        this.particles.spawnRipple(targetPos.x, targetPos.y, style.mid, this.renderer.nodeRadius * 1.9);
-      } else {
-        this.sound.slide();
-        this.particles.spawnRipple(targetPos.x, targetPos.y, 'rgba(248, 223, 162, 0.7)', this.renderer.nodeRadius * 1.45);
-      }
-
-      this.ui.updateHUD(this.engine, this.storage.getScore());
-      this.ui.updateArenaPanel(this.engine, this.selectedNode, (idx) => this._selectKeyFromInventory(idx));
-
-      if (result.isSolved) {
-        const stars = Utils.computeStars(this.engine.moves, this.engine.level.par);
-        const earnedPoints = Utils.computeScore(this.engine.moves, this.engine.level.par, this.elapsedSeconds);
-        const totalScore = this.storage.addScore(earnedPoints);
-        this.ui.updateHUD(this.engine, totalScore);
-
-        const record = this.storage.recordCompletion(
-          this.engine.level.id,
-          this.engine.levelIndex,
-          this.engine.moves,
-          stars,
-          LEVELS.length
-        );
-        const hasNext = this.engine.levelIndex < LEVELS.length - 1;
-
-        this.sound.win();
-        this.renderer.nodePositions.forEach((p, idx) => {
-          const k = this.engine.keys[idx];
-          const color = k ? KEY_STYLES[k].light : '#f8dfa2';
-          this.particles.spawnBurst(p.x, p.y, color, 10);
-        });
-
-        this.winTimer = window.setTimeout(() => {
-          this.ui.showComplete({
-            level: this.engine.level,
-            moves: this.engine.moves,
-            stars,
-            record,
-            hasNext
-          });
-          this.screen = 'complete';
-        }, CONFIG.WIN_DELAY_MS);
-      }
     }
 
     _handleKeyDown(key) {
@@ -2311,31 +2211,79 @@
       if (this.screen === 'playing') {
         if (key === 'r') this.restartLevel();
         if (key === 'z') this.undoMove();
-        if (key === 'e' || key === ' ') this._interactWithNearbyRing();
       } else if (this.screen === 'title' && (key === 'enter' || key === ' ')) {
         this.sound.unlock();
         this.startLevel(this.storage.getUnlockedIndex());
       }
     }
 
-    _interactWithNearbyRing() {
+    _onTileStep(tile) {
       if (this.engine.completed) return;
-      const idx = this.player.nearbyNode;
-      if (idx === -1) return;
-      this.sound.unlock();
+      this.engine.moves += 1;
 
-      if (this.selectedNode !== -1 && this.engine.canMove(this.selectedNode, idx)) {
-        this._executeMove(this.selectedNode, idx);
-        return;
+      const plateChanged = this.engine.recomputePlates(tile);
+      if (plateChanged) {
+        this.sound.plate();
       }
 
-      if (this.engine.keys[idx]) {
-        this.selectedNode = idx;
+      const collected = this.engine.collectKeyAt(tile.r, tile.c, tile);
+      if (collected) {
+        const style = KEY_STYLES[collected.id];
+        const layout = this.renderer.layout;
+        const px = layout.originX + (tile.c + 0.5) * layout.tileSize;
+        const py = layout.originY + (tile.r + 0.5) * layout.tileSize;
         this.sound.pickup();
-        this.ui.updateArenaPanel(this.engine, this.selectedNode, (i) => this._selectKeyFromInventory(i));
-      } else if (this.selectedNode !== -1) {
-        this.sound.invalid();
+        this.particles.spawnBurst(px, py, style.light, 16);
+        this.particles.spawnRipple(px, py, style.mid, layout.tileSize * 0.9);
+        this.ui.showToast(`${style.label} Key collected!`);
       }
+
+      this.ui.updateHUD(this.engine, this.storage.getScore());
+      this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
+
+      // Check exit arrival
+      if (
+        tile.r === this.engine.exitTile.r &&
+        tile.c === this.engine.exitTile.c &&
+        this.engine.isExitUnlocked()
+      ) {
+        this._completeLevel();
+      }
+    }
+
+    _completeLevel() {
+      this.engine.completed = true;
+      const stars = Utils.computeStars(this.engine.moves, this.engine.level.par);
+      const earnedPoints = Utils.computeScore(this.engine.moves, this.engine.level.par, this.elapsedSeconds);
+      const totalScore = this.storage.addScore(earnedPoints);
+      const record = this.storage.recordCompletion(
+        this.engine.level.id,
+        this.engine.levelIndex,
+        this.engine.moves,
+        stars,
+        LEVELS.length
+      );
+      const hasNext = this.engine.levelIndex < LEVELS.length - 1;
+
+      this.ui.updateHUD(this.engine, totalScore);
+      this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
+      this.sound.win();
+
+      const layout = this.renderer.layout;
+      const ex = layout.originX + (this.engine.exitTile.c + 0.5) * layout.tileSize;
+      const ey = layout.originY + (this.engine.exitTile.r + 0.5) * layout.tileSize;
+      this.particles.spawnBurst(ex, ey, '#4fd19d', 22);
+
+      this.winTimer = window.setTimeout(() => {
+        this.ui.showComplete({
+          level: this.engine.level,
+          moves: this.engine.moves,
+          stars,
+          record,
+          hasNext
+        });
+        this.screen = 'complete';
+      }, CONFIG.WIN_DELAY_MS);
     }
 
     _loop(timestamp) {
@@ -2343,12 +2291,7 @@
       const dt = Math.min((timestamp - this.lastTimestamp) / 1000, CONFIG.MAX_DT);
       this.lastTimestamp = timestamp;
 
-      if (this.slideAnim) {
-        this.slideAnim.elapsed += dt;
-        if (this.slideAnim.elapsed >= this.slideAnim.duration) {
-          this.slideAnim = null;
-        }
-      }
+      const layout = this.renderer.computeGridLayout(this.engine.rows, this.engine.cols);
 
       if (this.screen === 'playing' && !this.ui.getOpenModal() && !this.engine.completed) {
         this.elapsedSeconds += dt;
@@ -2358,38 +2301,44 @@
           this.ui.updateTimer(wholeSec);
         }
 
-        this.renderer.syncNodePositions(this.engine.level);
-        this.player.update(
-          dt,
-          this.input.getMovementVector(),
-          this.renderer.getArenaBounds(),
-          this.renderer.nodePositions,
-          this.renderer.nodeRadius
-        );
+        const moveVec = this.input.getMovementVector(this.player.x, this.player.y);
+        this.player.update(dt, moveVec, layout, this.engine, {
+          onTileStep: (tile) => this._onTileStep(tile),
+          onCratePushed: (res) => {
+            this.sound.push();
+            if (res.plateChanged) this.sound.plate();
+            this.ui.updateHUD(this.engine, this.storage.getScore());
+            this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
+          },
+          onGateUnlocked: (gate, exitUnlocked) => {
+            const style = KEY_STYLES[gate.id];
+            const gx = layout.originX + (gate.c + 0.5) * layout.tileSize;
+            const gy = layout.originY + (gate.r + 0.5) * layout.tileSize;
+            this.sound.match();
+            this.particles.spawnBurst(gx, gy, style.light, 18);
+            this.particles.spawnRipple(gx, gy, style.mid, layout.tileSize);
+            this.ui.showToast(exitUnlocked ? 'Exit Portal Unsealed!' : `${style.label} Gate Unlocked!`);
+            this.ui.updateHUD(this.engine, this.storage.getScore());
+            this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
+          },
+          onGateLocked: (missingKeyId) => {
+            this.sound.invalid();
+            this.ui.showToast(`Need the ${KEY_STYLES[missingKeyId].label} Key!`);
+          },
+          onExitSealed: () => {
+            this.sound.invalid();
+            this.ui.showToast('Unlock all gates to open the Exit!');
+          }
+        });
       } else if (this.player.initialized && !this.engine.completed) {
         this.player.idlePhase += dt * 2.4;
       }
 
       this.particles.update(dt);
 
-      const validTargetSet = new Set(
-        this.screen === 'playing' && this.selectedNode !== -1
-          ? this.engine.getValidTargets(this.selectedNode)
-          : []
-      );
-
       this.renderer.render(dt, {
-        level: this.engine.level,
-        keys: this.engine.keys,
-        completed: this.engine.completed,
-        selectedNode: this.selectedNode,
-        hoverNode: this.hoverNode,
-        dragNode: this.dragNode,
-        dragPos: this.dragPos,
-        slideAnim: this.slideAnim,
-        validTargetSet,
+        engine: this.engine,
         player: this.player,
-        heldKeyId: this.selectedNode !== -1 ? this.engine.keys[this.selectedNode] : null,
         particlesEnabled: this.storage.areParticlesEnabled(),
         isMenuScreen: this.screen !== 'playing'
       });

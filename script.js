@@ -1434,6 +1434,35 @@
       if (state.player && state.player.initialized && !state.isMenuScreen) {
         this._drawPlayer(ctx, state.player, engine.activeKeyId);
       }
+
+      this._drawLightingOverlay(ctx, layout, state);
+    }
+
+    _drawLightingOverlay(ctx, layout, state) {
+      const bw = layout.cols * layout.tileSize;
+      const bh = layout.rows * layout.tileSize;
+      const cx = layout.originX + bw * 0.5;
+      const cy = layout.originY + bh * 0.5;
+
+      // Subtle warm lantern pool centered on the player during gameplay
+      if (state.player && state.player.initialized && !state.isMenuScreen) {
+        const px = state.player.x;
+        const py = state.player.y;
+        const lantern = ctx.createRadialGradient(px, py, 8, px, py, layout.tileSize * 3.4);
+        lantern.addColorStop(0, 'rgba(247, 217, 146, 0.09)');
+        lantern.addColorStop(0.5, 'rgba(217, 122, 56, 0.03)');
+        lantern.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = lantern;
+        ctx.fillRect(layout.originX, layout.originY, bw, bh);
+      }
+
+      // Soft chamber edge vignette for depth
+      const rad = Math.max(bw, bh) * 0.72;
+      const vig = ctx.createRadialGradient(cx, cy, rad * 0.45, cx, cy, rad);
+      vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      vig.addColorStop(1, 'rgba(4, 6, 10, 0.28)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(layout.originX, layout.originY, bw, bh);
     }
 
     _updateDoorTransitions(dt, engine, animationsEnabled = true) {
@@ -1552,27 +1581,40 @@
     }
 
     _drawFloorTile(ctx, x, y, ts, alt) {
-      ctx.fillStyle = alt ? '#131a27' : '#101622';
+      ctx.fillStyle = alt ? '#141c2b' : '#101724';
       ctx.fillRect(x, y, ts, ts);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.032)';
       ctx.lineWidth = 1;
       ctx.strokeRect(x + 0.5, y + 0.5, ts - 1, ts - 1);
+
+      // Subtle inner flagstone bevel
+      ctx.fillStyle = alt ? 'rgba(247, 217, 146, 0.018)' : 'rgba(0, 0, 0, 0.08)';
+      ctx.fillRect(x + 3, y + 3, ts - 6, ts - 6);
     }
 
     _drawWallTile(ctx, x, y, ts) {
       const grad = ctx.createLinearGradient(x, y, x + ts, y + ts);
-      grad.addColorStop(0, '#263144');
-      grad.addColorStop(1, '#141a26');
+      grad.addColorStop(0, '#2a364c');
+      grad.addColorStop(0.6, '#1c2435');
+      grad.addColorStop(1, '#111622');
       ctx.fillStyle = grad;
       ctx.fillRect(x, y, ts, ts);
 
-      // Top highlight & masonry bevel
-      ctx.fillStyle = 'rgba(247, 217, 146, 0.08)';
+      // Chiseled 3D top highlight & bottom shadow
+      ctx.fillStyle = 'rgba(247, 217, 146, 0.1)';
       ctx.fillRect(x + 1, y + 1, ts - 2, 3);
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
       ctx.fillRect(x + 1, y + ts - 4, ts - 2, 3);
 
-      ctx.strokeStyle = 'rgba(212, 166, 86, 0.14)';
+      // Subtle masonry seam
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.25)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x + 3, y + ts * 0.5);
+      ctx.lineTo(x + ts - 3, y + ts * 0.5);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(212, 166, 86, 0.16)';
       ctx.lineWidth = 1;
       ctx.strokeRect(x + 1.5, y + 1.5, ts - 3, ts - 3);
     }
@@ -1837,10 +1879,15 @@
         const s = ts - 8;
 
         ctx.save();
+        // Ground shadow
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+        this._roundRect(ctx, x, y + 3, s, s, 6);
+        ctx.fill();
+
         const grad = ctx.createLinearGradient(x, y, x + s, y + s);
-        grad.addColorStop(0, '#c8963e');
+        grad.addColorStop(0, '#d6a449');
         grad.addColorStop(0.55, '#8c6220');
-        grad.addColorStop(1, '#54380e');
+        grad.addColorStop(1, '#4c320b');
 
         ctx.fillStyle = grad;
         this._roundRect(ctx, x, y, s, s, 6);
@@ -1849,15 +1896,23 @@
         ctx.strokeStyle = '#fae2a5';
         ctx.stroke();
 
-        // Cross-brace
+        // Cross-brace & brass corner rivets
         ctx.strokeStyle = 'rgba(20, 14, 5, 0.55)';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(x + 4, y + 4);
-        ctx.lineTo(x + s - 4, y + s - 4);
-        ctx.moveTo(x + s - 4, y + 4);
-        ctx.lineTo(x + 4, y + s - 4);
+        ctx.moveTo(x + 5, y + 5);
+        ctx.lineTo(x + s - 5, y + s - 5);
+        ctx.moveTo(x + s - 5, y + 5);
+        ctx.lineTo(x + 5, y + s - 5);
         ctx.stroke();
+
+        ctx.fillStyle = '#fae2a5';
+        const inset = 5;
+        [[x + inset, y + inset], [x + s - inset, y + inset], [x + inset, y + s - inset], [x + s - inset, y + s - inset]].forEach(([rx, ry]) => {
+          ctx.beginPath();
+          ctx.arc(rx, ry, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        });
         ctx.restore();
       }
     }
@@ -1949,6 +2004,15 @@
       ctx.arc(-r * 0.46, 0, r * 0.32, 0, Math.PI * 2);
       ctx.fillStyle = '#0f1520';
       ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+      ctx.stroke();
+
+      // Ornate collar ring & blade specular highlight
+      ctx.fillStyle = style.light;
+      ctx.fillRect(r * 0.04, -r * 0.22, r * 0.1, r * 0.44);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.fillRect(r * 0.18, -r * 0.09, r * 0.84, r * 0.07);
 
       this._drawSymbol(ctx, style.symbol, -r * 0.46, 0, r * 0.17, style.light);
       ctx.restore();

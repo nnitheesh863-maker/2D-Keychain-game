@@ -249,6 +249,15 @@
       this._playTone({ freq: 440, endFreq: 660, type: 'sine', duration: 0.1, gain: 0.08 });
     }
 
+    barrierOpen() {
+      this._playTone({ freq: 320, endFreq: 620, type: 'triangle', duration: 0.14, gain: 0.09 });
+      this._playTone({ freq: 760, type: 'sine', duration: 0.12, gain: 0.05, delay: 0.04 });
+    }
+
+    barrierClose() {
+      this._playTone({ freq: 240, endFreq: 130, type: 'triangle', duration: 0.14, gain: 0.08 });
+    }
+
     match() {
       this._playTone({ freq: 587.33, type: 'triangle', duration: 0.18, gain: 0.11 });
       this._playTone({ freq: 880, type: 'sine', duration: 0.24, gain: 0.09, delay: 0.055 });
@@ -256,7 +265,8 @@
     }
 
     invalid() {
-      this._playTone({ freq: 175, endFreq: 120, type: 'sawtooth', duration: 0.12, gain: 0.055 });
+      this._playTone({ freq: 175, endFreq: 120, type: 'sawtooth', duration: 0.09, gain: 0.05 });
+      this._playTone({ freq: 150, endFreq: 110, type: 'sawtooth', duration: 0.09, gain: 0.045, delay: 0.08 });
     }
 
     win() {
@@ -658,7 +668,7 @@
     recomputePlates(playerTile = null) {
       if (this.plates.length === 0) {
         this.platesActive = false;
-        return false;
+        return { changed: false, active: false };
       }
       const prev = this.platesActive;
       let active = false;
@@ -673,7 +683,7 @@
         }
       }
       this.platesActive = active;
-      return active !== prev;
+      return { changed: active !== prev, active };
     }
 
     getCrateAt(r, c) {
@@ -724,14 +734,15 @@
       crate.r = nr;
       crate.c = nc;
       this.moves += 1;
-      const plateChanged = this.recomputePlates(playerTile);
-      return { ok: true, plateChanged, crate };
+      const plateState = this.recomputePlates(playerTile);
+      return { ok: true, plateChanged: plateState.changed, plateActive: plateState.active, crate };
     }
 
     tryUnlockGate(gate, playerTile) {
       if (gate.unlocked) return { ok: false };
-      if (!this.collectedKeys.has(gate.id)) {
-        return { ok: false, missingKeyId: gate.id };
+      const missingPrereqs = this.getMissingPrerequisites(gate.id);
+      if (!this.collectedKeys.has(gate.id) || missingPrereqs.length > 0) {
+        return { ok: false, missingKeyId: gate.id, missingPrereqs };
       }
       this.pushHistory(playerTile);
       gate.unlocked = true;
@@ -912,8 +923,17 @@
                 callbacks.onGateUnlocked(gate, unlocked.exitUnlocked);
               } else if (unlocked.missingKeyId && this.bumpCooldown <= 0) {
                 this.bumpCooldown = 0.85;
-                callbacks.onGateLocked(unlocked.missingKeyId);
+                callbacks.onGateLocked(unlocked.missingKeyId, targetR, targetC);
               }
+            } else if (
+              targetR >= 0 && targetR < engine.rows &&
+              targetC >= 0 && targetC < engine.cols &&
+              engine.baseGrid[targetR][targetC] === '=' &&
+              !engine.platesActive &&
+              this.bumpCooldown <= 0
+            ) {
+              this.bumpCooldown = 0.85;
+              callbacks.onBarrierLocked(targetR, targetC);
             } else if (
               targetR === engine.exitTile.r &&
               targetC === engine.exitTile.c &&
@@ -921,7 +941,7 @@
               this.bumpCooldown <= 0
             ) {
               this.bumpCooldown = 0.9;
-              callbacks.onExitSealed();
+              callbacks.onExitSealed(targetR, targetC);
             }
           }
         }
@@ -1019,6 +1039,7 @@
       this.dpr = 1;
       this.time = 0;
       this.layout = { originX: 0, originY: 0, tileSize: 48, cols: 9, rows: 7 };
+      this.tileFeedback = new Map(); // "r,c" -> { timer, duration }
       this.ambientRings = this._createAmbientRings();
       this.ambientMotes = this._createAmbientMotes();
       this.floatingKeys = this._createFloatingKeys();
@@ -1094,8 +1115,23 @@
       return this.layout;
     }
 
+    triggerTileShake(r, c, duration = 0.28) {
+      this.tileFeedback.set(`${r},${c}`, { timer: duration, duration });
+    }
+
+    _getTileShakeOffset(r, c) {
+      const fb = this.tileFeedback.get(`${r},${c}`);
+      if (!fb || fb.timer <= 0) return 0;
+      const t = fb.timer / fb.duration;
+      return Math.sin(t * Math.PI * 6) * 4 * t;
+    }
+
     render(dt, state) {
       this.time += dt;
+      for (const [key, fb] of this.tileFeedback.entries()) {
+        fb.timer -= dt;
+        if (fb.timer <= 0) this.tileFeedback.delete(key);
+      }
       const ctx = this.ctx;
       ctx.clearRect(0, 0, this.width, this.height);
 
@@ -1197,14 +1233,18 @@
           if (cell === '^') {
             this._drawPressurePlate(ctx, x, y, ts, engine.platesActive);
           } else if (cell === '=') {
-            this._drawMechanicalBarrier(ctx, x, y, ts, engine.platesActive);
+            const shake = this._getTileShakeOffset(r, c);
+            this._drawMechanicalBarrier(ctx, x + shake, y, ts, engine.platesActive, shake !== 0);
           } else if (cell === 'X') {
-            this._drawExitTile(ctx, x, y, ts, exitUnlocked);
+            const shake = this._getTileShakeOffset(r, c);
+            this._drawExitTile(ctx, x + shake, y, ts, exitUnlocked);
           }
 
           const gate = engine.getGateAt(r, c);
           if (gate) {
-            this._drawGateTile(ctx, x, y, ts, gate);
+            const shake = this._getTileShakeOffset(r, c);
+            const hasKey = engine.collectedKeys.has(gate.id);
+            this._drawGateTile(ctx, x + shake, y, ts, gate, hasKey, shake !== 0);
           }
         }
       }
@@ -1256,7 +1296,7 @@
       ctx.restore();
     }
 
-    _drawMechanicalBarrier(ctx, x, y, ts, open) {
+    _drawMechanicalBarrier(ctx, x, y, ts, open, flashing = false) {
       ctx.save();
       if (open) {
         // Retracted floor slots
@@ -1267,9 +1307,9 @@
         ctx.setLineDash([]);
       } else {
         // Solid iron laser/barricade
-        ctx.fillStyle = 'rgba(224, 97, 85, 0.16)';
+        ctx.fillStyle = flashing ? 'rgba(224, 97, 85, 0.36)' : 'rgba(224, 97, 85, 0.16)';
         ctx.fillRect(x + 3, y + 3, ts - 6, ts - 6);
-        ctx.strokeStyle = '#e06155';
+        ctx.strokeStyle = flashing ? '#ffb3ab' : '#e06155';
         ctx.lineWidth = 2.4;
         for (let i = 1; i <= 3; i++) {
           const ly = y + (ts * i) / 4;
@@ -1283,7 +1323,7 @@
       ctx.restore();
     }
 
-    _drawGateTile(ctx, x, y, ts, gate) {
+    _drawGateTile(ctx, x, y, ts, gate, hasMatchingKey = false, flashing = false) {
       const style = KEY_STYLES[gate.id];
       const cx = x + ts * 0.5;
       const cy = y + ts * 0.5;
@@ -1299,15 +1339,27 @@
         return;
       }
 
+      // Subtle ready-to-unlock aura when player carries matching key
+      if (hasMatchingKey) {
+        const pulse = 0.5 + 0.5 * Math.sin(this.time * 5.5);
+        const aura = ctx.createRadialGradient(cx, cy, 4, cx, cy, ts * 0.68);
+        aura.addColorStop(0, style.glow);
+        aura.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = aura;
+        ctx.globalAlpha = 0.55 + pulse * 0.35;
+        ctx.fillRect(x - 6, y - 6, ts + 12, ts + 12);
+        ctx.globalAlpha = 1;
+      }
+
       // Locked color-coded vault gate
       const grad = ctx.createLinearGradient(x, y, x + ts, y + ts);
-      grad.addColorStop(0, style.dark);
+      grad.addColorStop(0, flashing ? '#5c1f1a' : style.dark);
       grad.addColorStop(1, '#0d121c');
       ctx.fillStyle = grad;
       this._roundRect(ctx, x + 3, y + 3, ts - 6, ts - 6, 7);
       ctx.fill();
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = style.mid;
+      ctx.lineWidth = hasMatchingKey ? 3 : 2.5;
+      ctx.strokeStyle = flashing ? '#ffb3ab' : hasMatchingKey ? style.light : style.mid;
       ctx.stroke();
 
       // Emblem lock sigil in center
@@ -2392,9 +2444,15 @@
       if (this.engine.completed) return;
       this.engine.moves += 1;
 
-      const plateChanged = this.engine.recomputePlates(tile);
-      if (plateChanged) {
-        this.sound.plate();
+      const plateState = this.engine.recomputePlates(tile);
+      if (plateState.changed) {
+        if (plateState.active) {
+          this.sound.barrierOpen();
+          this.ui.showToast('Mechanical barrier lowered!');
+        } else {
+          this.sound.barrierClose();
+          this.ui.showToast('Mechanical barrier locked!');
+        }
       }
 
       const collected = this._collectKeyAtPosition(tile.r, tile.c);
@@ -2469,7 +2527,15 @@
           onTileStep: (tile) => this._onTileStep(tile),
           onCratePushed: (res) => {
             this.sound.push();
-            if (res.plateChanged) this.sound.plate();
+            if (res.plateChanged) {
+              if (res.plateActive) {
+                this.sound.barrierOpen();
+                this.ui.showToast('Mechanical barrier lowered!');
+              } else {
+                this.sound.barrierClose();
+                this.ui.showToast('Mechanical barrier locked!');
+              }
+            }
             this.ui.updateHUD(this.engine, this.storage.getScore());
             this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
           },
@@ -2478,19 +2544,29 @@
             const gx = layout.originX + (gate.c + 0.5) * layout.tileSize;
             const gy = layout.originY + (gate.r + 0.5) * layout.tileSize;
             this.sound.match();
+            if (exitUnlocked) {
+              this.sound.barrierOpen();
+            }
             this.particles.spawnBurst(gx, gy, style.light, 18);
             this.particles.spawnRipple(gx, gy, style.mid, layout.tileSize);
             this.ui.showToast(exitUnlocked ? 'Exit Portal Unsealed!' : `${style.label} Gate Unlocked!`);
             this.ui.updateHUD(this.engine, this.storage.getScore());
             this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
           },
-          onGateLocked: (missingKeyId) => {
+          onGateLocked: (missingKeyId, r, c) => {
             this.sound.invalid();
-            this.ui.showToast(`Need the ${KEY_STYLES[missingKeyId].label} Key!`);
+            this.renderer.triggerTileShake(r, c);
+            this.ui.showToast(`Locked — need the ${KEY_STYLES[missingKeyId].label} Key!`);
           },
-          onExitSealed: () => {
+          onBarrierLocked: (r, c) => {
             this.sound.invalid();
-            this.ui.showToast('Unlock all gates to open the Exit!');
+            this.renderer.triggerTileShake(r, c);
+            this.ui.showToast('Barrier locked — activate the pressure plate (^)!');
+          },
+          onExitSealed: (r, c) => {
+            this.sound.invalid();
+            this.renderer.triggerTileShake(r, c);
+            this.ui.showToast('Exit sealed — unlock all color gates first!');
           }
         });
       } else if (this.player.initialized && !this.engine.completed) {

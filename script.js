@@ -446,23 +446,25 @@
        B = Pushable Brass Crate
        ^ = Pressure Plate (opens '=' mechanical barriers while pressed)
        = = Mechanical Barrier (walkable when any '^' plate is active)
+       H = Timed Ember Trap (safe when dim, active on crimson cycle)
+       * = Electrified Shock Pillar (solid obstacle; zaps on contact)
      ------------------------------------------------------------------------ */
   const LEVELS = [
     {
       id: 'lvl-1',
       name: 'First Link (Tutorial)',
       par: 18,
-      hint: 'Move with WASD/Arrows: 1) Collect Gold Key  2) Unlock Gold Gate  3) Collect Teal Key  4) Reach EXIT.',
+      hint: 'Collect Gold, use the safe lower path or time the Ember Trap (H), then unlock Teal & EXIT.',
       keyDependencies: {
         teal: ['gold']
       },
       grid: [
         '###########',
         '#P..g#...X#',
-        '#.##.#.#T##',
+        '#.##H#.#T##',
         '#....G.t..#',
         '#.###.#####',
-        '#.........#',
+        '#..*......#',
         '###########'
       ]
     },
@@ -470,7 +472,7 @@
       id: 'lvl-2',
       name: 'Chamber of Seals',
       par: 46,
-      hint: 'Collect Gold, push the crate onto (^), time the Ember Traps, then unlock Teal & Coral in order.',
+      hint: 'Collect Gold, push crate onto (^), time Ember Traps (H), avoid Shock Pillars (*), unlock Teal & Coral.',
       keyDependencies: {
         teal: ['gold'],
         coral: ['gold', 'teal']
@@ -482,7 +484,7 @@
         '#g..B.^.=..T#',
         '#####.###H#.#',
         '#...G...#t..#',
-        '#.###.#.#.#.#',
+        '#.###*#.#.#.#',
         '#c..#...#...#',
         '#############'
       ]
@@ -604,7 +606,7 @@
         const rowArr = [];
         for (let c = 0; c < this.cols; c++) {
           const ch = raw[r][c];
-          if (ch === '#' || ch === '=' || ch === 'X' || ch === '^' || ch === 'H') {
+          if (ch === '#' || ch === '=' || ch === 'X' || ch === '^' || ch === 'H' || ch === '*') {
             rowArr.push(ch);
             if (ch === '^') this.plates.push({ r, c });
             if (ch === 'H') this.hazards.push({ r, c });
@@ -758,7 +760,7 @@
     isTileSolid(r, c) {
       if (r < 0 || r >= this.rows || c < 0 || c >= this.cols) return true;
       const cell = this.baseGrid[r][c];
-      if (cell === '#') return true;
+      if (cell === '#' || cell === '*') return true;
       if (cell === '=' && !this.platesActive) return true;
       if (cell === 'X' && !this.isExitUnlocked()) return true;
       if (this.getCrateAt(r, c)) return true;
@@ -770,7 +772,7 @@
     canCrateOccupy(r, c) {
       if (r < 0 || r >= this.rows || c < 0 || c >= this.cols) return false;
       const cell = this.baseGrid[r][c];
-      if (cell === '#' || cell === 'X') return false;
+      if (cell === '#' || cell === 'X' || cell === '*' || cell === 'H') return false;
       if (cell === '=' && !this.platesActive) return false;
       if (this.getCrateAt(r, c)) return false;
       const gate = this.getGateAt(r, c);
@@ -998,6 +1000,14 @@
                 this.bumpCooldown = 0.85;
                 callbacks.onGateLocked(unlocked, targetR, targetC);
               }
+            } else if (
+              targetR >= 0 && targetR < engine.rows &&
+              targetC >= 0 && targetC < engine.cols &&
+              engine.baseGrid[targetR][targetC] === '*' &&
+              this.bumpCooldown <= 0
+            ) {
+              this.bumpCooldown = 0.85;
+              callbacks.onShockPillarHit(targetR, targetC);
             } else if (
               targetR >= 0 && targetR < engine.rows &&
               targetC >= 0 && targetC < engine.cols &&
@@ -1308,6 +1318,9 @@
           } else if (cell === 'H') {
             const phase = engine.getHazardPhase(this.time);
             this._drawHazardTile(ctx, x, y, ts, phase);
+          } else if (cell === '*') {
+            const shake = this._getTileShakeOffset(r, c);
+            this._drawShockPillar(ctx, x + shake, y, ts, shake !== 0);
           } else if (cell === '=') {
             const shake = this._getTileShakeOffset(r, c);
             this._drawMechanicalBarrier(ctx, x + shake, y, ts, engine.platesActive, shake !== 0);
@@ -1410,6 +1423,50 @@
         ctx.lineWidth = 1.2;
         ctx.strokeRect(x + 5, y + 5, ts - 10, ts - 10);
       }
+      ctx.restore();
+    }
+
+    _drawShockPillar(ctx, x, y, ts, flashing = false) {
+      const cx = x + ts * 0.5;
+      const cy = y + ts * 0.5;
+      const pulse = 0.5 + 0.5 * Math.sin(this.time * 7.5);
+      ctx.save();
+
+      // Electric aura
+      const aura = ctx.createRadialGradient(cx, cy, 3, cx, cy, ts * 0.56);
+      aura.addColorStop(0, flashing ? 'rgba(255, 160, 140, 0.5)' : 'rgba(149, 118, 235, 0.36)');
+      aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = aura;
+      ctx.fillRect(x - 4, y - 4, ts + 8, ts + 8);
+
+      // Base pedestal
+      const grad = ctx.createLinearGradient(x, y, x + ts, y + ts);
+      grad.addColorStop(0, '#2a224a');
+      grad.addColorStop(1, '#120f21');
+      ctx.fillStyle = grad;
+      this._roundRect(ctx, x + 5, y + 5, ts - 10, ts - 10, 8);
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = flashing ? '#ffb3ab' : '#9576eb';
+      ctx.stroke();
+
+      // Electrified core & lightning arc
+      ctx.beginPath();
+      ctx.arc(cx, cy, ts * (0.16 + pulse * 0.04), 0, Math.PI * 2);
+      ctx.fillStyle = flashing ? '#ffbfb5' : '#d8c8ff';
+      ctx.shadowColor = 'rgba(149, 118, 235, 0.9)';
+      ctx.shadowBlur = 10;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      ctx.strokeStyle = '#d8c8ff';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(cx - ts * 0.24, cy - ts * 0.14);
+      ctx.lineTo(cx - ts * 0.05, cy - ts * 0.04);
+      ctx.lineTo(cx + ts * 0.06, cy + ts * 0.06);
+      ctx.lineTo(cx + ts * 0.24, cy + ts * 0.14);
+      ctx.stroke();
       ctx.restore();
     }
 
@@ -2702,6 +2759,14 @@
             this.sound.invalid();
             this.renderer.triggerTileShake(r, c);
             this.ui.showToast('Barrier locked — activate the pressure plate (^)!');
+          },
+          onShockPillarHit: (r, c) => {
+            const px = layout.originX + (c + 0.5) * layout.tileSize;
+            const py = layout.originY + (r + 0.5) * layout.tileSize;
+            this.sound.invalid();
+            this.renderer.triggerTileShake(r, c);
+            this.particles.spawnBurst(px, py, '#d8c8ff', 12);
+            this.ui.showToast('Electrified Pillar — take a safe pathway around it!');
           },
           onExitSealed: (r, c) => {
             this.sound.invalid();

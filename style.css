@@ -1047,7 +1047,44 @@ button:focus-visible {
 }
 
 .level-card.is-complete {
-  border-color: rgba(79, 209, 157, 0.36);
+  border-color: rgba(79, 209, 157, 0.44);
+  background: linear-gradient(160deg, rgba(79, 209, 157, 0.1), rgba(0, 0, 0, 0.28));
+}
+
+.level-card.is-available {
+  border-color: rgba(212, 166, 86, 0.45);
+}
+
+.level-card.is-locked {
+  opacity: 0.46;
+  border-style: dashed;
+}
+
+.level-card__status {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.level-card.is-complete .level-card__status {
+  color: var(--success);
+  background: rgba(79, 209, 157, 0.14);
+  border: 1px solid rgba(79, 209, 157, 0.35);
+}
+
+.level-card.is-available .level-card__status {
+  color: var(--brass-bright);
+  background: rgba(212, 166, 86, 0.14);
+  border: 1px solid rgba(212, 166, 86, 0.35);
+}
+
+.level-card.is-locked .level-card__status {
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .level-card__num {
@@ -1094,6 +1131,12 @@ button:focus-visible {
   font-size: 0.68rem;
   font-weight: 800;
   letter-spacing: 0.18em;
+}
+
+.badge--danger {
+  background: rgba(224, 97, 85, 0.14);
+  border-color: rgba(224, 97, 85, 0.46);
+  color: #ff9f96;
 }
 
 .stars-row {

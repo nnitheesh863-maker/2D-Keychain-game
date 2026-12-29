@@ -28,6 +28,8 @@
     STORAGE_KEY: 'keychain_puzzle_progress_v2',
     MAX_DT: 0.05,
     WIN_DELAY_MS: 580,
+    FAIL_DELAY_MS: 420,
+    MAX_LIVES: 3,
     PUSH_COOLDOWN: 0.22,
     BOARD_PADDING: 28,
     SCORE: {
@@ -410,6 +412,13 @@
         this._playTone({ freq: n * 2, type: 'sine', duration: 0.26, gain: 0.035, delay: i * 0.085 + 0.02 });
       });
     }
+
+    fail() {
+      const notes = [329.63, 293.66, 246.94, 196.0];
+      notes.forEach((n, i) => {
+        this._playTone({ freq: n, type: 'sawtooth', duration: 0.24, gain: 0.06, delay: i * 0.1 });
+      });
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -727,8 +736,10 @@
       this.plateBonusAwarded = false;
       this.levelScore = 0;
       this.moves = 0;
+      this.lives = CONFIG.MAX_LIVES;
       this.history = [];
       this.completed = false;
+      this.failed = false;
       this.loadLevel(0);
     }
 
@@ -752,8 +763,10 @@
       this.plateBonusAwarded = false;
       this.levelScore = 0;
       this.moves = 0;
+      this.lives = CONFIG.MAX_LIVES;
       this.history = [];
       this.completed = false;
+      this.failed = false;
 
       let keySeq = 0;
       for (let r = 0; r < this.rows; r++) {
@@ -833,8 +846,16 @@
       return snap.playerTile;
     }
 
+    loseLife() {
+      this.lives = Math.max(0, this.lives - 1);
+      if (this.lives <= 0) {
+        this.failed = true;
+      }
+      return this.lives;
+    }
+
     canUndo() {
-      return !this.completed && this.history.length > 0;
+      return !this.completed && !this.failed && this.history.length > 0;
     }
 
     recomputePlates(playerTile = null) {
@@ -2203,7 +2224,8 @@
         title: document.getElementById('screenTitle'),
         levels: document.getElementById('screenLevels'),
         paused: document.getElementById('screenPaused'),
-        complete: document.getElementById('screenComplete')
+        complete: document.getElementById('screenComplete'),
+        failed: document.getElementById('screenFailed')
       };
       this.modals = {
         howto: document.getElementById('modalHowTo'),
@@ -2233,6 +2255,7 @@
         timer: document.getElementById('hudTimer'),
         moves: document.getElementById('hudMoves'),
         par: document.getElementById('hudPar'),
+        lives: document.getElementById('hudLives'),
         btnUndo: document.getElementById('btnUndo'),
         btnMute: document.getElementById('btnMute')
       };
@@ -2258,6 +2281,14 @@
         par: document.getElementById('completePar'),
         best: document.getElementById('completeBest'),
         btnNext: document.getElementById('btnNextLevel')
+      };
+
+      this.failed = {
+        title: document.getElementById('failedLevelTitle'),
+        reason: document.getElementById('failedReason'),
+        keys: document.getElementById('failedKeys'),
+        moves: document.getElementById('failedMoves'),
+        time: document.getElementById('failedTime')
       };
 
       this.toastTimer = null;
@@ -2351,6 +2382,9 @@
       }
       this.hud.moves.textContent = String(engine.moves);
       this.hud.par.textContent = String(engine.level.par);
+      if (this.hud.lives) {
+        this.hud.lives.textContent = `${engine.lives}/${CONFIG.MAX_LIVES}`;
+      }
       this.hud.btnUndo.disabled = !engine.canUndo();
       this.hintBar.textContent = engine.level.hint || 'Use WASD or Arrow keys to navigate the chamber.';
     }
@@ -2485,10 +2519,14 @@
 
       levels.forEach((lvl, idx) => {
         const record = storage.getRecord(lvl.id);
+        const isCompleted = Boolean(record);
         const isUnlocked = idx <= unlocked;
+        const statusClass = isCompleted ? 'is-complete' : isUnlocked ? 'is-available' : 'is-locked';
+        const statusLabel = isCompleted ? 'Completed' : isUnlocked ? 'Available' : 'Locked';
+
         const card = document.createElement('button');
         card.type = 'button';
-        card.className = `level-card${record ? ' is-complete' : ''}`;
+        card.className = `level-card ${statusClass}`;
         card.disabled = !isUnlocked;
         card.setAttribute('role', 'listitem');
 
@@ -2499,10 +2537,11 @@
         }
 
         card.innerHTML = `
+          <span class="level-card__status">${statusLabel}</span>
           <span class="level-card__num">${isUnlocked ? idx + 1 : '🔒'}</span>
           <span class="level-card__name">${lvl.name}</span>
           <span class="level-card__stars" aria-label="${stars} of 3 stars">${starHtml}</span>
-          <span class="level-card__meta">${record ? `Best: ${record.bestMoves} · Par ${lvl.par}` : `Par ${lvl.par}`}</span>
+          <span class="level-card__meta">${record ? `Best: ${record.bestMoves} · Par ${lvl.par}` : isUnlocked ? `Par ${lvl.par}` : 'Clear previous'}</span>
         `;
 
         if (isUnlocked) {
@@ -2511,6 +2550,15 @@
 
         this.levelGrid.appendChild(card);
       });
+    }
+
+    showFailed({ level, reason, keysCollected, totalKeys, moves, elapsedSeconds }) {
+      this.failed.title.textContent = level.name;
+      this.failed.reason.textContent = reason;
+      this.failed.keys.textContent = `${keysCollected}/${totalKeys}`;
+      this.failed.moves.textContent = String(moves);
+      this.failed.time.textContent = Utils.formatTime(elapsedSeconds);
+      this.setScreen('failed');
     }
 
     showComplete({ level, moves, stars, record, hasNext }) {
@@ -2864,6 +2912,16 @@
         this.sound.click();
         this._goTo('levels');
       });
+
+      on('btnRetryFailed', () => this.restartLevel());
+      on('btnFailedLevels', () => {
+        this.sound.click();
+        this._goTo('levels');
+      });
+      on('btnFailedTitle', () => {
+        this.sound.click();
+        this._goTo('title');
+      });
     }
 
     _initInput() {
@@ -3012,6 +3070,23 @@
       }, CONFIG.WIN_DELAY_MS);
     }
 
+    _failLevel(reason) {
+      this.engine.failed = true;
+      this.sound.fail();
+      this.ui.updateHUD(this.engine, this.getDisplayScore());
+      this.winTimer = window.setTimeout(() => {
+        this.ui.showFailed({
+          level: this.engine.level,
+          reason,
+          keysCollected: this.engine.collectedKeyUids.size,
+          totalKeys: this.engine.keysOnFloor.length,
+          moves: this.engine.moves,
+          elapsedSeconds: this.elapsedSeconds
+        });
+        this.screen = 'failed';
+      }, CONFIG.FAIL_DELAY_MS);
+    }
+
     _loop(timestamp) {
       if (!this.lastTimestamp) this.lastTimestamp = timestamp;
       const dt = Math.min((timestamp - this.lastTimestamp) / 1000, CONFIG.MAX_DT);
@@ -3021,7 +3096,7 @@
 
       if (this.hazardCooldown > 0) this.hazardCooldown -= dt;
 
-      if (this.screen === 'playing' && !this.ui.getOpenModal() && !this.engine.completed) {
+      if (this.screen === 'playing' && !this.ui.getOpenModal() && !this.engine.completed && !this.engine.failed) {
         this.elapsedSeconds += dt;
         this.hazardTime += dt;
         const wholeSec = Math.floor(this.elapsedSeconds);
@@ -3114,12 +3189,19 @@
           this.hazardCooldown <= 0
         ) {
           this.hazardCooldown = 0.85;
-          this.sound.invalid();
           this.particles.spawnBurst(this.player.x, this.player.y, '#ff6b57', 16);
-          this.player.spawnAtTile(this.player.lastSafeTile.r, this.player.lastSafeTile.c, layout);
-          this.ui.showToast('Scorched by Ember Trap — cross when dim!');
+          const remainingLives = this.engine.loseLife();
+          this.ui.updateHUD(this.engine, this.getDisplayScore());
+
+          if (remainingLives <= 0) {
+            this._failLevel('Your integrity seals shattered on the Ember Traps.');
+          } else {
+            this.sound.invalid();
+            this.player.spawnAtTile(this.player.lastSafeTile.r, this.player.lastSafeTile.c, layout);
+            this.ui.showToast(`Scorched by Ember Trap! (${remainingLives} ${remainingLives === 1 ? 'seal' : 'seals'} left)`);
+          }
         }
-      } else if (this.player.initialized && !this.engine.completed && this.screen === 'playing') {
+      } else if (this.player.initialized && !this.engine.completed && !this.engine.failed && this.screen === 'playing') {
         this.player.idlePhase += dt * 2.4;
       }
 

@@ -69,6 +69,10 @@
           <span class="stat__label">PAR</span>
           <span id="hudPar" class="stat__value">2</span>
         </div>
+        <div class="stat stat--lives" title="Chamber integrity (hazard hits remaining)">
+          <span class="stat__label">SEALS</span>
+          <span id="hudLives" class="stat__value">3/3</span>
+        </div>
       </div>
 
       <div class="hud__group hud__group--actions">
@@ -310,6 +314,38 @@
           <button id="btnNextLevel" class="btn btn--primary" type="button">Next Level</button>
           <button id="btnReplay" class="btn btn--secondary" type="button">Replay</button>
           <button id="btnCompleteLevels" class="btn btn--ghost" type="button">All Levels</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Overlay: Level Failed -->
+    <section id="screenFailed" class="overlay" data-overlay="failed" aria-label="Chamber Failed" hidden>
+      <div class="panel panel--compact">
+        <div class="panel__header">
+          <span class="badge badge--danger">CHAMBER SEALED</span>
+          <h2 id="failedLevelTitle" class="panel__title">Chamber Failed</h2>
+          <p id="failedReason" class="panel__subtitle">Your integrity seals shattered on the Ember Traps.</p>
+        </div>
+
+        <div class="summary-grid">
+          <div class="summary-item">
+            <span class="summary-item__label">Keys</span>
+            <span id="failedKeys" class="summary-item__value">0/2</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-item__label">Moves</span>
+            <span id="failedMoves" class="summary-item__value">0</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-item__label">Time</span>
+            <span id="failedTime" class="summary-item__value">00:00</span>
+          </div>
+        </div>
+
+        <div class="panel__actions">
+          <button id="btnRetryFailed" class="btn btn--primary" type="button">Retry Chamber</button>
+          <button id="btnFailedLevels" class="btn btn--secondary" type="button">Select Level</button>
+          <button id="btnFailedTitle" class="btn btn--ghost" type="button">Main Menu</button>
         </div>
       </div>
     </section>

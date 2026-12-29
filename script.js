@@ -29,7 +29,13 @@
     MAX_DT: 0.05,
     WIN_DELAY_MS: 580,
     PUSH_COOLDOWN: 0.22,
-    BOARD_PADDING: 28
+    BOARD_PADDING: 28,
+    SCORE: {
+      KEY_COLLECT: 100,
+      GATE_UNLOCK: 150,
+      PLATE_ACTIVATE: 75,
+      COMPLETE_BASE: 250
+    }
   };
 
   /* ------------------------------------------------------------------------
@@ -61,9 +67,9 @@
       return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
     },
     computeScore(moves, par, elapsedSeconds) {
-      const parBonus = Math.max(0, par - moves) * 40;
-      const timePenalty = Math.min(250, Math.floor(elapsedSeconds * 2));
-      return Math.max(150, 500 + parBonus - timePenalty);
+      const parBonus = Math.max(0, par - moves) * 25;
+      const timePenalty = Math.min(120, Math.floor(elapsedSeconds * 1.5));
+      return Math.max(100, CONFIG.SCORE.COMPLETE_BASE + parBonus - timePenalty);
     }
   };
 
@@ -574,6 +580,8 @@
       this.collectedKeyUids = new Set();
       this.activeKeyId = null;
       this.platesActive = false;
+      this.plateBonusAwarded = false;
+      this.levelScore = 0;
       this.moves = 0;
       this.history = [];
       this.completed = false;
@@ -597,6 +605,8 @@
       this.collectedKeyUids = new Set();
       this.activeKeyId = null;
       this.platesActive = false;
+      this.plateBonusAwarded = false;
+      this.levelScore = 0;
       this.moves = 0;
       this.history = [];
       this.completed = false;
@@ -647,6 +657,8 @@
       return {
         playerTile: { ...playerTile },
         moves: this.moves,
+        levelScore: this.levelScore,
+        plateBonusAwarded: this.plateBonusAwarded,
         collectedKeys: Array.from(this.collectedKeys),
         collectedKeyUids: Array.from(this.collectedKeyUids),
         activeKeyId: this.activeKeyId,
@@ -665,6 +677,8 @@
       if (this.completed || this.history.length === 0) return null;
       const snap = this.history.pop();
       this.moves = snap.moves;
+      this.levelScore = snap.levelScore || 0;
+      this.plateBonusAwarded = Boolean(snap.plateBonusAwarded);
       this.collectedKeys = new Set(snap.collectedKeys);
       this.collectedKeyUids = new Set(snap.collectedKeyUids || []);
       this.activeKeyId = snap.activeKeyId;
@@ -792,7 +806,13 @@
       crate.c = nc;
       this.moves += 1;
       const plateState = this.recomputePlates(playerTile);
-      return { ok: true, plateChanged: plateState.changed, plateActive: plateState.active, crate };
+      let pointsEarned = 0;
+      if (plateState.active && !this.plateBonusAwarded) {
+        this.plateBonusAwarded = true;
+        pointsEarned = CONFIG.SCORE.PLATE_ACTIVATE;
+        this.levelScore += pointsEarned;
+      }
+      return { ok: true, plateChanged: plateState.changed, plateActive: plateState.active, pointsEarned, crate };
     }
 
     tryUnlockGate(gate, playerTile) {
@@ -817,12 +837,13 @@
       this.pushHistory(playerTile);
       gate.unlocked = true;
       this.moves += 1;
+      this.levelScore += CONFIG.SCORE.GATE_UNLOCK;
       const keyObj = this.keysOnFloor.find((k) => k.id === gate.id && k.collected && !k.used);
       if (keyObj) keyObj.used = true;
       if (this.activeKeyId === gate.id) {
         this.activeKeyId = null;
       }
-      return { ok: true, gateId: gate.id, exitUnlocked: this.isExitUnlocked() };
+      return { ok: true, gateId: gate.id, pointsEarned: CONFIG.SCORE.GATE_UNLOCK, exitUnlocked: this.isExitUnlocked() };
     }
 
     getMissingPrerequisites(keyId) {
@@ -869,13 +890,23 @@
       this.collectedKeyUids.add(keyObj.uid);
       this.collectedKeys.add(keyObj.id);
       this.activeKeyId = keyObj.id;
-      return { blocked: false, keyObj };
+      this.levelScore += CONFIG.SCORE.KEY_COLLECT;
+      return { blocked: false, keyObj, pointsEarned: CONFIG.SCORE.KEY_COLLECT };
     }
 
     getMatchProgress() {
-      const totalTargets = this.gates.length;
-      const matched = this.gates.filter((g) => g.unlocked).length;
-      return { matched, totalTargets };
+      const keysCollected = this.collectedKeyUids.size;
+      const totalKeys = this.keysOnFloor.length;
+      const gatesUnlocked = this.gates.filter((g) => g.unlocked).length;
+      const totalGates = this.gates.length;
+      return {
+        matched: keysCollected + gatesUnlocked,
+        totalTargets: totalKeys + totalGates,
+        keysCollected,
+        totalKeys,
+        gatesUnlocked,
+        totalGates
+      };
     }
   }
 
@@ -1990,6 +2021,7 @@
         levelNum: document.getElementById('hudLevelNum'),
         levelName: document.getElementById('hudLevelName'),
         matched: document.getElementById('hudMatched'),
+        keys: document.getElementById('hudKeys'),
         progressFill: document.getElementById('hudProgressFill'),
         score: document.getElementById('hudScore'),
         timer: document.getElementById('hudTimer'),
@@ -2085,11 +2117,12 @@
     }
 
     updateHUD(engine, score = null) {
-      const { matched, totalTargets } = engine.getMatchProgress();
+      const { matched, totalTargets, keysCollected, totalKeys } = engine.getMatchProgress();
       const pct = totalTargets > 0 ? Math.round((matched / totalTargets) * 100) : 0;
       this.hud.levelNum.textContent = `LVL ${engine.levelIndex + 1}`;
       this.hud.levelName.textContent = engine.level.name;
       this.hud.matched.textContent = `${matched}/${totalTargets}`;
+      this.hud.keys.textContent = `${keysCollected}/${totalKeys}`;
       this.hud.progressFill.style.width = `${pct}%`;
       if (score !== null) {
         this.hud.score.textContent = String(score);
@@ -2105,7 +2138,7 @@
     }
 
     updateArenaPanel(engine, onSelectActiveKey, justCollectedUid = null) {
-      const { matched, totalTargets } = engine.getMatchProgress();
+      const { gatesUnlocked, totalGates } = engine.getMatchProgress();
       const isUnlocked = engine.isExitUnlocked();
 
       // 1. Locked Exit Gate
@@ -2113,7 +2146,7 @@
       this.arena.exitBadge.textContent = isUnlocked ? 'UNLOCKED' : 'SEALED';
       this.arena.exitDesc.textContent = isUnlocked
         ? 'Exit unsealed! Walk into the portal to escape.'
-        : `Unlock ${totalTargets - matched} more ${totalTargets - matched === 1 ? 'gate' : 'gates'} to open the exit.`;
+        : `Unlock ${totalGates - gatesUnlocked} more ${totalGates - gatesUnlocked === 1 ? 'gate' : 'gates'} to open the exit.`;
 
       this.arena.exitPins.innerHTML = '';
       engine.gates.forEach((gate) => {
@@ -2295,6 +2328,7 @@
       this.winTimer = null;
       this.resetConfirmTimer = null;
       this.elapsedSeconds = 0;
+      this.baseScore = this.storage.getScore();
       this.lastDisplayedSec = -1;
       this.lastBlockedWarnTime = 0;
       this.hazardCooldown = 0;
@@ -2356,6 +2390,10 @@
       this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
     }
 
+    getDisplayScore() {
+      return this.baseScore + this.engine.levelScore;
+    }
+
     startLevel(index) {
       if (this.winTimer) {
         window.clearTimeout(this.winTimer);
@@ -2365,11 +2403,12 @@
       this.particles.clear();
       this.elapsedSeconds = 0;
       this.lastDisplayedSec = 0;
+      this.baseScore = this.storage.getScore();
 
       const layout = this.renderer.computeGridLayout(this.engine.rows, this.engine.cols);
       this.player.spawnAtTile(this.engine.spawnTile.r, this.engine.spawnTile.c, layout);
 
-      this.ui.updateHUD(this.engine, this.storage.getScore());
+      this.ui.updateHUD(this.engine, this.getDisplayScore());
       this.ui.updateTimer(0);
       this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
       this._goTo('playing');
@@ -2390,7 +2429,7 @@
         this.sound.click();
         const layout = this.renderer.computeGridLayout(this.engine.rows, this.engine.cols);
         this.player.spawnAtTile(restoredTile.r, restoredTile.c, layout);
-        this.ui.updateHUD(this.engine, this.storage.getScore());
+        this.ui.updateHUD(this.engine, this.getDisplayScore());
         this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
       }
     }
@@ -2445,9 +2484,10 @@
       this.storage.resetProgress();
       this.engine.loadLevel(0);
       this.elapsedSeconds = 0;
+      this.baseScore = 0;
       const layout = this.renderer.computeGridLayout(this.engine.rows, this.engine.cols);
       this.player.spawnAtTile(this.engine.spawnTile.r, this.engine.spawnTile.c, layout);
-      this.ui.updateHUD(this.engine, this.storage.getScore());
+      this.ui.updateHUD(this.engine, 0);
       this.ui.updateTimer(0);
       this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
       this.sound.click();
@@ -2619,8 +2659,8 @@
       this.sound.pickup();
       this.particles.spawnBurst(px, py, style.light, 16);
       this.particles.spawnRipple(px, py, style.mid, layout.tileSize * 0.9);
-      this.ui.showToast(`${style.label} Key collected!`);
-      this.ui.updateHUD(this.engine, this.storage.getScore());
+      this.ui.showToast(`${style.label} Key collected! (+${res.pointsEarned} pts)`);
+      this.ui.updateHUD(this.engine, this.getDisplayScore());
       this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id), collected.uid);
       return collected;
     }
@@ -2642,7 +2682,7 @@
 
       const collected = this._collectKeyAtPosition(tile.r, tile.c);
       if (!collected) {
-        this.ui.updateHUD(this.engine, this.storage.getScore());
+        this.ui.updateHUD(this.engine, this.getDisplayScore());
         this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
       }
 
@@ -2659,8 +2699,11 @@
     _completeLevel() {
       this.engine.completed = true;
       const stars = Utils.computeStars(this.engine.moves, this.engine.level.par);
-      const earnedPoints = Utils.computeScore(this.engine.moves, this.engine.level.par, this.elapsedSeconds);
+      const completionBonus = Utils.computeScore(this.engine.moves, this.engine.level.par, this.elapsedSeconds);
+      const earnedPoints = this.engine.levelScore + completionBonus;
       const totalScore = this.storage.addScore(earnedPoints);
+      this.baseScore = totalScore;
+      this.engine.levelScore = 0;
       const record = this.storage.recordCompletion(
         this.engine.level.id,
         this.engine.levelIndex,
@@ -2717,13 +2760,14 @@
             if (res.plateChanged) {
               if (res.plateActive) {
                 this.sound.barrierOpen();
-                this.ui.showToast('Mechanical barrier lowered!');
+                const bonusMsg = res.pointsEarned > 0 ? ` (+${res.pointsEarned} pts)` : '';
+                this.ui.showToast(`Mechanical barrier lowered!${bonusMsg}`);
               } else {
                 this.sound.barrierClose();
                 this.ui.showToast('Mechanical barrier locked!');
               }
             }
-            this.ui.updateHUD(this.engine, this.storage.getScore());
+            this.ui.updateHUD(this.engine, this.getDisplayScore());
             this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
           },
           onCrateBlocked: (r, c) => {
@@ -2741,8 +2785,12 @@
             }
             this.particles.spawnBurst(gx, gy, style.light, 18);
             this.particles.spawnRipple(gx, gy, style.mid, layout.tileSize);
-            this.ui.showToast(exitUnlocked ? 'All objectives complete — Exit Unsealed!' : `${style.label} Gate Unlocked!`);
-            this.ui.updateHUD(this.engine, this.storage.getScore());
+            this.ui.showToast(
+              exitUnlocked
+                ? `All objectives complete (+${CONFIG.SCORE.GATE_UNLOCK} pts) — Exit Unsealed!`
+                : `${style.label} Gate Unlocked! (+${CONFIG.SCORE.GATE_UNLOCK} pts)`
+            );
+            this.ui.updateHUD(this.engine, this.getDisplayScore());
             this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
           },
           onGateLocked: (info, r, c) => {

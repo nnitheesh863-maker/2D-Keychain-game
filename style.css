@@ -1523,7 +1523,7 @@ button:focus-visible {
 
 @media (max-width: 480px) {
   .stat--par,
-  .stat--score {
+  .stat--keys {
     display: none;
   }
 

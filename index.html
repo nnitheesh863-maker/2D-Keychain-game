@@ -35,16 +35,20 @@
       </div>
 
       <div class="hud__group hud__group--stats">
-        <div class="stat stat--progress" title="Keys locked onto matching rings">
+        <div class="stat stat--progress" title="Overall chamber objectives completed">
           <div class="stat__row">
             <span class="stat__label">PROGRESS</span>
-            <span id="hudMatched" class="stat__value">0/1</span>
+            <span id="hudMatched" class="stat__value">0/4</span>
           </div>
           <div class="progress-track" aria-hidden="true">
             <div id="hudProgressFill" class="progress-track__fill"></div>
           </div>
         </div>
-        <div class="stat stat--score" title="Total vault score">
+        <div class="stat stat--keys" title="Relic keys collected">
+          <span class="stat__label">KEYS</span>
+          <span id="hudKeys" class="stat__value">0/2</span>
+        </div>
+        <div class="stat stat--score" title="Player score">
           <span class="stat__label">SCORE</span>
           <span id="hudScore" class="stat__value">0</span>
         </div>

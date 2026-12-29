@@ -468,17 +468,23 @@
     },
     {
       id: 'lvl-2',
-      name: 'Crate & Switch',
-      par: 22,
-      hint: 'Push the brass crate onto the pressure plate (^) to lower the barrier (=).',
+      name: 'Chamber of Seals',
+      par: 46,
+      hint: 'Collect Gold, push the crate onto (^), time the Ember Traps, then unlock Teal & Coral in order.',
+      keyDependencies: {
+        teal: ['gold'],
+        coral: ['gold', 'teal']
+      },
       grid: [
-        '##########',
-        '#P..B.^..#',
-        '####..#.##',
-        '#t..=.#..#',
-        '#.##...T##',
-        '#.....#.X#',
-        '##########'
+        '#############',
+        '#P..#...#..X#',
+        '#.#.#H#.#.#C#',
+        '#g..B.^.=..T#',
+        '#####.###H#.#',
+        '#...G...#t..#',
+        '#.###.#.#.#.#',
+        '#c..#...#...#',
+        '#############'
       ]
     },
     {
@@ -554,10 +560,11 @@
       this.level = levels[0];
       this.rows = 0;
       this.cols = 0;
-      this.baseGrid = [];     // Static terrain: '#', '.', '^', '=', 'X'
+      this.baseGrid = [];     // Static terrain: '#', '.', '^', '=', 'X', 'H'
       this.spawnTile = { r: 1, c: 1 };
       this.exitTile = { r: 1, c: 1 };
       this.plates = [];       // [{ r, c }]
+      this.hazards = [];      // [{ r, c }]
       this.keysOnFloor = [];  // [{ uid, id, r, c, collected, used }]
       this.gates = [];        // [{ id, r, c, unlocked }]
       this.crates = [];       // [{ r, c, drawR, drawC }]
@@ -580,6 +587,7 @@
 
       this.baseGrid = [];
       this.plates = [];
+      this.hazards = [];
       this.keysOnFloor = [];
       this.gates = [];
       this.crates = [];
@@ -596,9 +604,10 @@
         const rowArr = [];
         for (let c = 0; c < this.cols; c++) {
           const ch = raw[r][c];
-          if (ch === '#' || ch === '=' || ch === 'X' || ch === '^') {
+          if (ch === '#' || ch === '=' || ch === 'X' || ch === '^' || ch === 'H') {
             rowArr.push(ch);
             if (ch === '^') this.plates.push({ r, c });
+            if (ch === 'H') this.hazards.push({ r, c });
             if (ch === 'X') this.exitTile = { r, c };
           } else {
             rowArr.push('.');
@@ -732,6 +741,18 @@
 
     isExitUnlocked() {
       return this.validateExitObjectives();
+    }
+
+    getHazardPhase(time) {
+      // 3.4s cycle: 0..2.0s safe, 2.0..2.4s warning, 2.4..3.4s active
+      const t = time % 3.4;
+      if (t >= 2.4) return 'active';
+      if (t >= 2.0) return 'warning';
+      return 'safe';
+    }
+
+    isHazardTile(r, c) {
+      return r >= 0 && r < this.rows && c >= 0 && c < this.cols && this.baseGrid[r][c] === 'H';
     }
 
     isTileSolid(r, c) {
@@ -874,6 +895,7 @@
       this.pushCooldown = 0;
       this.bumpCooldown = 0;
       this.lastTile = { r: 0, c: 0 };
+      this.lastSafeTile = { r: 0, c: 0 };
       this.initialized = false;
     }
 
@@ -889,6 +911,7 @@
       this.pushCooldown = 0;
       this.bumpCooldown = 0;
       this.lastTile = { r, c };
+      this.lastSafeTile = { r, c };
       this.initialized = true;
     }
 
@@ -1282,6 +1305,9 @@
 
           if (cell === '^') {
             this._drawPressurePlate(ctx, x, y, ts, engine.platesActive);
+          } else if (cell === 'H') {
+            const phase = engine.getHazardPhase(this.time);
+            this._drawHazardTile(ctx, x, y, ts, phase);
           } else if (cell === '=') {
             const shake = this._getTileShakeOffset(r, c);
             this._drawMechanicalBarrier(ctx, x + shake, y, ts, engine.platesActive, shake !== 0);
@@ -1343,6 +1369,47 @@
       ctx.arc(cx, cy, r * 0.45, 0, Math.PI * 2);
       ctx.fillStyle = active ? '#4fd19d' : '#7a551c';
       ctx.fill();
+      ctx.restore();
+    }
+
+    _drawHazardTile(ctx, x, y, ts, phase) {
+      const cx = x + ts * 0.5;
+      const cy = y + ts * 0.5;
+      ctx.save();
+
+      if (phase === 'active') {
+        ctx.fillStyle = 'rgba(224, 97, 85, 0.34)';
+        ctx.fillRect(x + 3, y + 3, ts - 6, ts - 6);
+        ctx.strokeStyle = '#ff9a8f';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 4, y + 4, ts - 8, ts - 8);
+
+        // Glowing ember diamond
+        const s = ts * 0.24;
+        ctx.fillStyle = '#ff6b57';
+        ctx.shadowColor = 'rgba(224, 97, 85, 0.9)';
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - s);
+        ctx.lineTo(cx + s, cy);
+        ctx.lineTo(cx, cy + s);
+        ctx.lineTo(cx - s, cy);
+        ctx.closePath();
+        ctx.fill();
+      } else if (phase === 'warning') {
+        ctx.fillStyle = 'rgba(217, 122, 56, 0.24)';
+        ctx.fillRect(x + 4, y + 4, ts - 8, ts - 8);
+        ctx.strokeStyle = '#f7d992';
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(x + 4, y + 4, ts - 8, ts - 8);
+        ctx.setLineDash([]);
+      } else {
+        // Safe inactive grate
+        ctx.strokeStyle = 'rgba(217, 122, 56, 0.24)';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(x + 5, y + 5, ts - 10, ts - 10);
+      }
       ctx.restore();
     }
 
@@ -2173,6 +2240,7 @@
       this.elapsedSeconds = 0;
       this.lastDisplayedSec = -1;
       this.lastBlockedWarnTime = 0;
+      this.hazardCooldown = 0;
       this.lastTimestamp = 0;
 
       this._bindControls();
@@ -2573,6 +2641,8 @@
 
       const layout = this.renderer.computeGridLayout(this.engine.rows, this.engine.cols);
 
+      if (this.hazardCooldown > 0) this.hazardCooldown -= dt;
+
       if (this.screen === 'playing' && !this.ui.getOpenModal() && !this.engine.completed) {
         this.elapsedSeconds += dt;
         const wholeSec = Math.floor(this.elapsedSeconds);
@@ -2644,6 +2714,19 @@
             this.ui.showToast(`Exit sealed — ${detail} remaining!`);
           }
         });
+        const curTile = this.player.getTile(layout);
+        if (!this.engine.isHazardTile(curTile.r, curTile.c)) {
+          this.player.lastSafeTile = curTile;
+        } else if (
+          this.engine.getHazardPhase(this.renderer.time) === 'active' &&
+          this.hazardCooldown <= 0
+        ) {
+          this.hazardCooldown = 0.85;
+          this.sound.invalid();
+          this.particles.spawnBurst(this.player.x, this.player.y, '#ff6b57', 16);
+          this.player.spawnAtTile(this.player.lastSafeTile.r, this.player.lastSafeTile.c, layout);
+          this.ui.showToast('Scorched by Ember Trap — cross when dim!');
+        }
       } else if (this.player.initialized && !this.engine.completed) {
         this.player.idlePhase += dt * 2.4;
       }

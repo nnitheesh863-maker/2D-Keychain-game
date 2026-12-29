@@ -333,20 +333,20 @@
     gold: {
       id: 'gold',
       label: 'Gold',
-      light: '#ffe49e',
-      mid: '#e6b44c',
-      dark: '#9b6a1a',
-      glow: 'rgba(230, 180, 76, 0.55)',
+      light: '#fae2a5',
+      mid: '#d4a656',
+      dark: '#7a551c',
+      glow: 'rgba(212, 166, 86, 0.58)',
       symbol: 'circle',
       teeth: [1, 0.65]
     },
     teal: {
       id: 'teal',
       label: 'Teal',
-      light: '#9ef2e9',
-      mid: '#3ec6b8',
-      dark: '#19786e',
-      glow: 'rgba(62, 198, 184, 0.55)',
+      light: '#a3f5eb',
+      mid: '#37bfb2',
+      dark: '#145e57',
+      glow: 'rgba(55, 191, 178, 0.55)',
       symbol: 'diamond',
       teeth: [0.7, 1, 0.5]
     },
@@ -354,19 +354,19 @@
       id: 'coral',
       label: 'Coral',
       light: '#ffbfb5',
-      mid: '#ee6f5e',
-      dark: '#a2382b',
-      glow: 'rgba(238, 111, 94, 0.55)',
+      mid: '#e06155',
+      dark: '#822820',
+      glow: 'rgba(224, 97, 85, 0.55)',
       symbol: 'triangle',
       teeth: [1, 1]
     },
     violet: {
       id: 'violet',
       label: 'Violet',
-      light: '#d3c4ff',
-      mid: '#9e7ff2',
-      dark: '#5b3fa8',
-      glow: 'rgba(158, 127, 242, 0.55)',
+      light: '#d8c8ff',
+      mid: '#9576eb',
+      dark: '#4b3194',
+      glow: 'rgba(149, 118, 235, 0.55)',
       symbol: 'square',
       teeth: [0.55, 0.85, 1]
     }
@@ -603,16 +603,29 @@
       this.nodePositions = [];
       this.time = 0;
       this.ambientRings = this._createAmbientRings();
+      this.ambientMotes = this._createAmbientMotes();
     }
 
     _createAmbientRings() {
-      return Array.from({ length: 7 }, (_, i) => ({
+      return Array.from({ length: 6 }, (_, i) => ({
+        x: 0.12 + ((i * 0.19) % 0.78),
+        y: 0.15 + ((i * 0.27) % 0.7),
+        radius: 22 + (i % 3) * 18,
+        speed: 0.003 + (i % 4) * 0.0015,
+        phase: i * 1.1,
+        alpha: 0.035 + (i % 3) * 0.015
+      }));
+    }
+
+    _createAmbientMotes() {
+      return Array.from({ length: 24 }, () => ({
         x: Math.random(),
         y: Math.random(),
-        radius: 18 + (i % 4) * 14,
-        speed: 0.004 + Math.random() * 0.006,
+        r: 0.8 + Math.random() * 1.7,
+        vx: (Math.random() - 0.5) * 0.006,
+        vy: -0.004 - Math.random() * 0.008,
         phase: Math.random() * Math.PI * 2,
-        alpha: 0.04 + (i % 3) * 0.018
+        alpha: 0.14 + Math.random() * 0.28
       }));
     }
 
@@ -705,13 +718,24 @@
     _drawAmbientBackdrop(ctx) {
       ctx.save();
       for (const r of this.ambientRings) {
-        const cx = ((r.x + Math.sin(this.time * r.speed * 10 + r.phase) * 0.03) % 1) * this.width;
-        const cy = ((r.y + Math.cos(this.time * r.speed * 8 + r.phase) * 0.03) % 1) * this.height;
+        const cx = ((r.x + Math.sin(this.time * r.speed * 10 + r.phase) * 0.025) % 1) * this.width;
+        const cy = ((r.y + Math.cos(this.time * r.speed * 8 + r.phase) * 0.025) % 1) * this.height;
         ctx.beginPath();
         ctx.arc(cx, cy, r.radius, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(232, 185, 91, ${r.alpha})`;
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = `rgba(212, 166, 86, ${r.alpha})`;
+        ctx.lineWidth = 1.5;
         ctx.stroke();
+      }
+
+      // Drifting candlelit dust motes
+      for (const m of this.ambientMotes) {
+        const mx = (((m.x + this.time * m.vx) % 1) + 1) % 1 * this.width;
+        const my = (((m.y + this.time * m.vy) % 1) + 1) % 1 * this.height;
+        const flicker = 0.55 + 0.45 * Math.sin(this.time * 1.8 + m.phase);
+        ctx.beginPath();
+        ctx.arc(mx, my, m.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(247, 217, 146, ${m.alpha * flicker})`;
+        ctx.fill();
       }
       ctx.restore();
     }
@@ -719,12 +743,49 @@
     _drawBoardHalo(ctx) {
       const cx = this.boardRect.x + this.boardRect.w / 2;
       const cy = this.boardRect.y + this.boardRect.h / 2;
-      const rad = Math.max(this.boardRect.w, this.boardRect.h) * 0.65;
-      const grad = ctx.createRadialGradient(cx, cy, 10, cx, cy, rad);
-      grad.addColorStop(0, 'rgba(46, 63, 94, 0.24)');
-      grad.addColorStop(1, 'rgba(14, 19, 29, 0)');
+      const rad = Math.max(this.boardRect.w, this.boardRect.h) * 0.68;
+
+      // Candlelit chamber spotlight
+      const grad = ctx.createRadialGradient(cx, cy, 12, cx, cy, rad);
+      grad.addColorStop(0, 'rgba(38, 49, 72, 0.34)');
+      grad.addColorStop(0.55, 'rgba(19, 26, 39, 0.16)');
+      grad.addColorStop(1, 'rgba(6, 8, 13, 0)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, this.width, this.height);
+
+      // Subtle engraved vault dial & compass ticks behind the chain mechanism
+      const dialRadius = Math.min(this.boardRect.w, this.boardRect.h) * 0.56;
+      ctx.save();
+      ctx.translate(cx, cy);
+
+      ctx.beginPath();
+      ctx.arc(0, 0, dialRadius, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(212, 166, 86, 0.1)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, dialRadius * 0.84, 0, Math.PI * 2);
+      ctx.setLineDash([2, 8]);
+      ctx.strokeStyle = 'rgba(212, 166, 86, 0.12)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 12 subtle horological tick marks
+      for (let i = 0; i < 12; i++) {
+        const a = (Math.PI * 2 * i) / 12 + this.time * 0.015;
+        const inner = dialRadius - 5;
+        const outer = dialRadius + 3;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+        ctx.lineTo(Math.cos(a) * outer, Math.sin(a) * outer);
+        ctx.strokeStyle = i % 3 === 0 ? 'rgba(247, 217, 146, 0.22)' : 'rgba(212, 166, 86, 0.1)';
+        ctx.lineWidth = i % 3 === 0 ? 1.6 : 1;
+        ctx.stroke();
+      }
+
+      ctx.restore();
     }
 
     _drawChains(ctx, state) {

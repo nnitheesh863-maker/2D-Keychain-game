@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#10151f">
-  <meta name="description" content="Key Chain — a tactile 2D puzzle game built with pure HTML, CSS, and JavaScript.">
+  <meta name="theme-color" content="#07090e">
+  <meta name="description" content="Key Chain — a mysterious escape-room 2D puzzle game built with pure HTML, CSS, and JavaScript.">
   <title>Key Chain — 2D Puzzle Game</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23121826'/%3E%3Ccircle cx='24' cy='32' r='12' fill='none' stroke='%23e8b95b' stroke-width='6'/%3E%3Crect x='34' y='29' width='20' height='6' rx='3' fill='%23e8b95b'/%3E%3Crect x='43' y='35' width='4' height='7' rx='1.5' fill='%23e8b95b'/%3E%3Crect x='49' y='35' width='4' height='5' rx='1.5' fill='%23e8b95b'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
@@ -12,6 +12,10 @@
 <body>
   <!-- Application Root: state controlled via data-screen attribute -->
   <div id="app" class="app" data-screen="title">
+
+    <!-- Cinematic Atmospheric Layers (non-interactive) -->
+    <div class="vault-vignette" aria-hidden="true"></div>
+    <div class="vault-astrolabe" aria-hidden="true"></div>
 
     <!-- Top Heads-Up Display -->
     <header id="hud" class="hud" aria-label="Game status and controls">
@@ -104,23 +108,33 @@
     <section id="screenTitle" class="overlay is-active" data-overlay="title" aria-label="Main Menu">
       <div class="title-card">
         <div class="title-emblem" aria-hidden="true">
-          <svg viewBox="0 0 96 52">
+          <svg viewBox="0 0 120 64">
             <defs>
               <linearGradient id="brassGrad" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="#f7d688"/>
-                <stop offset="50%" stop-color="#d69c3e"/>
-                <stop offset="100%" stop-color="#9e6c1f"/>
+                <stop offset="0%" stop-color="#fae1a5"/>
+                <stop offset="45%" stop-color="#c9953c"/>
+                <stop offset="100%" stop-color="#6e4b16"/>
+              </linearGradient>
+              <linearGradient id="brassHighlight" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#fff0c9" stop-opacity="0.75"/>
+                <stop offset="100%" stop-color="#c9953c" stop-opacity="0"/>
               </linearGradient>
             </defs>
-            <circle cx="26" cy="26" r="17" fill="none" stroke="url(#brassGrad)" stroke-width="6.5"/>
-            <circle cx="26" cy="26" r="8" fill="none" stroke="#f7d688" stroke-opacity="0.35" stroke-width="1.5"/>
-            <path d="M42 26h44" stroke="url(#brassGrad)" stroke-width="7" stroke-linecap="round"/>
-            <path d="M65 26v13M74 26v9M82 26v12" stroke="url(#brassGrad)" stroke-width="5.5" stroke-linecap="round"/>
+            <!-- Ornate keyhole / astrolabe halo -->
+            <circle cx="34" cy="32" r="26" fill="none" stroke="url(#brassGrad)" stroke-opacity="0.28" stroke-width="1" stroke-dasharray="3 4"/>
+            <circle cx="34" cy="32" r="18" fill="none" stroke="url(#brassGrad)" stroke-width="6.5"/>
+            <circle cx="34" cy="32" r="10" fill="none" stroke="url(#brassHighlight)" stroke-width="1.5"/>
+            <circle cx="34" cy="32" r="3.2" fill="url(#brassGrad)"/>
+            <!-- Key blade & intricate wards -->
+            <path d="M51 32h53" stroke="url(#brassGrad)" stroke-width="6.5" stroke-linecap="round"/>
+            <path d="M76 32v14M85 32v9M94 32v13M101 32v7" stroke="url(#brassGrad)" stroke-width="4.8" stroke-linecap="round"/>
           </svg>
         </div>
 
+        <span class="title-card__kicker">THE CIPHER VAULT</span>
         <h1 class="title-card__heading">KEY CHAIN</h1>
-        <p class="title-card__tagline">Slide every key along the links to unlock its matching ring.</p>
+        <div class="ornament-divider" aria-hidden="true"><span></span></div>
+        <p class="title-card__tagline">Slide every relic key along the iron links to unlock its matching seal.</p>
 
         <div class="title-card__actions">
           <button id="btnPlay" class="btn btn--primary btn--lg" type="button">

@@ -84,6 +84,8 @@
       return {
         unlockedIndex: 0,
         muted: false,
+        particlesEnabled: true,
+        hintsEnabled: true,
         records: {} // { [levelId]: { bestMoves, stars } }
       };
     }
@@ -117,6 +119,30 @@
 
     setMuted(muted) {
       this.data.muted = Boolean(muted);
+      this._save();
+    }
+
+    areParticlesEnabled() {
+      return this.data.particlesEnabled !== false;
+    }
+
+    setParticlesEnabled(enabled) {
+      this.data.particlesEnabled = Boolean(enabled);
+      this._save();
+    }
+
+    areHintsEnabled() {
+      return this.data.hintsEnabled !== false;
+    }
+
+    setHintsEnabled(enabled) {
+      this.data.hintsEnabled = Boolean(enabled);
+      this._save();
+    }
+
+    resetProgress() {
+      this.data.unlockedIndex = 0;
+      this.data.records = {};
       this._save();
     }
 
@@ -604,6 +630,7 @@
       this.time = 0;
       this.ambientRings = this._createAmbientRings();
       this.ambientMotes = this._createAmbientMotes();
+      this.floatingKeys = this._createFloatingKeys();
     }
 
     _createAmbientRings() {
@@ -618,14 +645,30 @@
     }
 
     _createAmbientMotes() {
-      return Array.from({ length: 24 }, () => ({
+      return Array.from({ length: 28 }, () => ({
         x: Math.random(),
         y: Math.random(),
-        r: 0.8 + Math.random() * 1.7,
-        vx: (Math.random() - 0.5) * 0.006,
-        vy: -0.004 - Math.random() * 0.008,
+        r: 0.9 + Math.random() * 1.8,
+        vx: (Math.random() - 0.5) * 0.007,
+        vy: -0.005 - Math.random() * 0.009,
         phase: Math.random() * Math.PI * 2,
-        alpha: 0.14 + Math.random() * 0.28
+        alpha: 0.16 + Math.random() * 0.3
+      }));
+    }
+
+    _createFloatingKeys() {
+      const styleIds = Object.keys(KEY_STYLES);
+      return Array.from({ length: 9 }, (_, i) => ({
+        styleId: styleIds[i % styleIds.length],
+        x: 0.08 + ((i * 0.115) % 0.86),
+        y: 0.1 + ((i * 0.23) % 0.82),
+        vx: (i % 2 === 0 ? 1 : -1) * (0.003 + (i % 3) * 0.0015),
+        vy: -0.004 - (i % 4) * 0.0012,
+        rot: (i * 0.7) % (Math.PI * 2),
+        rotSpeed: (i % 2 === 0 ? 1 : -1) * (0.12 + (i % 3) * 0.05),
+        scale: 0.52 + (i % 4) * 0.14,
+        alpha: 0.12 + (i % 3) * 0.05,
+        phase: i * 0.9
       }));
     }
 
@@ -693,8 +736,10 @@
       const ctx = this.ctx;
       ctx.clearRect(0, 0, this.width, this.height);
 
-      // Background subtle ambient rings (always gently animating)
-      this._drawAmbientBackdrop(ctx);
+      // Background subtle ambient rings, floating keys & dust motes
+      if (state.particlesEnabled) {
+        this._drawAmbientBackdrop(ctx, state.isMenuScreen);
+      }
 
       if (!state.level) return;
       this.syncNodePositions(state.level);
@@ -715,7 +760,7 @@
       this._drawKeys(ctx, state);
     }
 
-    _drawAmbientBackdrop(ctx) {
+    _drawAmbientBackdrop(ctx, isMenuScreen = false) {
       ctx.save();
       for (const r of this.ambientRings) {
         const cx = ((r.x + Math.sin(this.time * r.speed * 10 + r.phase) * 0.025) % 1) * this.width;
@@ -725,6 +770,35 @@
         ctx.strokeStyle = `rgba(212, 166, 86, ${r.alpha})`;
         ctx.lineWidth = 1.5;
         ctx.stroke();
+      }
+
+      // Floating relic keys (stronger presence on menu screens, subtle during gameplay)
+      const keyAlphaMult = isMenuScreen ? 1.35 : 0.45;
+      for (const fk of this.floatingKeys) {
+        const kx = (((fk.x + this.time * fk.vx) % 1.14) + 1.14) % 1.14 - 0.07;
+        const ky = (((fk.y + this.time * fk.vy) % 1.14) + 1.14) % 1.14 - 0.07;
+        const bobX = Math.sin(this.time * 0.9 + fk.phase) * 8;
+        const angle = fk.rot + this.time * fk.rotSpeed;
+        const style = KEY_STYLES[fk.styleId];
+
+        ctx.save();
+        ctx.globalAlpha = fk.alpha * keyAlphaMult;
+        this._drawKey(
+          ctx,
+          fk.styleId,
+          kx * this.width + bobX,
+          ky * this.height,
+          fk.scale,
+          angle,
+          false,
+          false
+        );
+        // Soft ambient rim glint
+        ctx.beginPath();
+        ctx.arc(kx * this.width + bobX, ky * this.height, 2, 0, Math.PI * 2);
+        ctx.fillStyle = style.light;
+        ctx.fill();
+        ctx.restore();
       }
 
       // Drifting candlelit dust motes
@@ -1188,7 +1262,17 @@
         paused: document.getElementById('screenPaused'),
         complete: document.getElementById('screenComplete')
       };
-      this.modalHowTo = document.getElementById('modalHowTo');
+      this.modals = {
+        howto: document.getElementById('modalHowTo'),
+        settings: document.getElementById('modalSettings'),
+        credits: document.getElementById('modalCredits')
+      };
+      this.settingsEls = {
+        sound: document.getElementById('toggleSound'),
+        particles: document.getElementById('toggleParticles'),
+        hints: document.getElementById('toggleHints'),
+        resetBtn: document.getElementById('btnResetProgress')
+      };
       this.toastEl = document.getElementById('toast');
       this.hintBar = document.getElementById('hintBar');
       this.levelGrid = document.getElementById('levelGrid');
@@ -1234,22 +1318,51 @@
       }
     }
 
-    setHowToVisible(visible) {
+    setModal(modalName, visible) {
+      const el = this.modals[modalName];
+      if (!el) return;
       if (visible) {
-        this.modalHowTo.hidden = false;
-        requestAnimationFrame(() => this.modalHowTo.classList.add('is-active'));
-      } else {
-        this.modalHowTo.classList.remove('is-active');
-        window.setTimeout(() => {
-          if (!this.modalHowTo.classList.contains('is-active')) {
-            this.modalHowTo.hidden = true;
+        for (const [name, other] of Object.entries(this.modals)) {
+          if (name !== modalName && !other.hidden) {
+            this.setModal(name, false);
           }
-        }, 260);
+        }
+        el.hidden = false;
+        requestAnimationFrame(() => el.classList.add('is-active'));
+      } else {
+        el.classList.remove('is-active');
+        window.setTimeout(() => {
+          if (!el.classList.contains('is-active')) {
+            el.hidden = true;
+          }
+        }, 320);
       }
     }
 
-    isHowToOpen() {
-      return !this.modalHowTo.hidden && this.modalHowTo.classList.contains('is-active');
+    getOpenModal() {
+      for (const [name, el] of Object.entries(this.modals)) {
+        if (!el.hidden && el.classList.contains('is-active')) return name;
+      }
+      return null;
+    }
+
+    closeAllModals() {
+      for (const name of Object.keys(this.modals)) {
+        this.setModal(name, false);
+      }
+    }
+
+    syncSettings({ soundEnabled, particlesEnabled, hintsEnabled }) {
+      this.settingsEls.sound.setAttribute('aria-checked', soundEnabled ? 'true' : 'false');
+      this.settingsEls.particles.setAttribute('aria-checked', particlesEnabled ? 'true' : 'false');
+      this.settingsEls.hints.setAttribute('aria-checked', hintsEnabled ? 'true' : 'false');
+      this.app.classList.toggle('hints-hidden', !hintsEnabled);
+    }
+
+    setResetConfirmState(confirming) {
+      const btn = this.settingsEls.resetBtn;
+      btn.classList.toggle('is-confirm', confirming);
+      btn.textContent = confirming ? 'Confirm?' : 'Reset';
     }
 
     updateHUD(engine) {
@@ -1356,8 +1469,14 @@
       this._handleResize();
 
       this.ui.setMuted(this.storage.isMuted());
+      this.ui.syncSettings({
+        soundEnabled: !this.storage.isMuted(),
+        particlesEnabled: this.storage.areParticlesEnabled(),
+        hintsEnabled: this.storage.areHintsEnabled()
+      });
       this.ui.updateHUD(this.engine);
       this.ui.setScreen('title');
+      this.resetConfirmTimer = null;
 
       if ('ResizeObserver' in window) {
         this.resizeObserver = new ResizeObserver(() => this._handleResize());
@@ -1432,8 +1551,52 @@
       this.storage.setMuted(next);
       this.sound.setMuted(next);
       this.ui.setMuted(next);
+      this._syncSettingsUI();
       if (!next) this.sound.click();
       this.ui.showToast(next ? 'Sound muted' : 'Sound enabled');
+    }
+
+    _syncSettingsUI() {
+      this.ui.syncSettings({
+        soundEnabled: !this.storage.isMuted(),
+        particlesEnabled: this.storage.areParticlesEnabled(),
+        hintsEnabled: this.storage.areHintsEnabled()
+      });
+    }
+
+    _toggleParticles() {
+      const next = !this.storage.areParticlesEnabled();
+      this.storage.setParticlesEnabled(next);
+      this._syncSettingsUI();
+      this.sound.click();
+    }
+
+    _toggleHints() {
+      const next = !this.storage.areHintsEnabled();
+      this.storage.setHintsEnabled(next);
+      this._syncSettingsUI();
+      this.sound.click();
+    }
+
+    _handleResetProgress() {
+      const btn = this.ui.settingsEls.resetBtn;
+      if (!btn.classList.contains('is-confirm')) {
+        this.sound.click();
+        this.ui.setResetConfirmState(true);
+        if (this.resetConfirmTimer) window.clearTimeout(this.resetConfirmTimer);
+        this.resetConfirmTimer = window.setTimeout(() => {
+          this.ui.setResetConfirmState(false);
+        }, 3000);
+        return;
+      }
+
+      if (this.resetConfirmTimer) window.clearTimeout(this.resetConfirmTimer);
+      this.ui.setResetConfirmState(false);
+      this.storage.resetProgress();
+      this.engine.loadLevel(0);
+      this.ui.updateHUD(this.engine);
+      this.sound.click();
+      this.ui.showToast('Progress reset');
     }
 
     _bindControls() {
@@ -1455,12 +1618,35 @@
       });
       on('btnHowTo', () => {
         this.sound.click();
-        this.ui.setHowToVisible(true);
+        this.ui.setModal('howto', true);
       });
       on('btnCloseHowTo', () => {
         this.sound.click();
-        this.ui.setHowToVisible(false);
+        this.ui.setModal('howto', false);
       });
+      on('btnSettings', () => {
+        this.sound.click();
+        this.ui.setResetConfirmState(false);
+        this._syncSettingsUI();
+        this.ui.setModal('settings', true);
+      });
+      on('btnCloseSettings', () => {
+        this.sound.click();
+        this.ui.setResetConfirmState(false);
+        this.ui.setModal('settings', false);
+      });
+      on('btnCredits', () => {
+        this.sound.click();
+        this.ui.setModal('credits', true);
+      });
+      on('btnCloseCredits', () => {
+        this.sound.click();
+        this.ui.setModal('credits', false);
+      });
+      on('toggleSound', () => this.toggleMute());
+      on('toggleParticles', () => this._toggleParticles());
+      on('toggleHints', () => this._toggleHints());
+      on('btnResetProgress', () => this._handleResetProgress());
 
       on('btnHome', () => {
         this.sound.click();
@@ -1653,8 +1839,9 @@
     }
 
     _handleKeyDown(key) {
-      if (this.ui.isHowToOpen() && (key === 'escape' || key === 'enter')) {
-        this.ui.setHowToVisible(false);
+      const openModal = this.ui.getOpenModal();
+      if (openModal && (key === 'escape' || key === 'enter')) {
+        this.ui.setModal(openModal, false);
         return;
       }
 
@@ -1712,7 +1899,9 @@
         dragNode: this.dragNode,
         dragPos: this.dragPos,
         slideAnim: this.slideAnim,
-        validTargetSet
+        validTargetSet,
+        particlesEnabled: this.storage.areParticlesEnabled(),
+        isMenuScreen: this.screen !== 'playing'
       });
 
       requestAnimationFrame((ts) => this._loop(ts));

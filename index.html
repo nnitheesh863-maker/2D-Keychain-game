@@ -143,9 +143,17 @@
           <button id="btnTitleLevels" class="btn btn--secondary" type="button">
             <span>Select Level</span>
           </button>
-          <button id="btnHowTo" class="btn btn--ghost" type="button">
-            <span>How to Play</span>
-          </button>
+          <div class="title-card__subactions">
+            <button id="btnHowTo" class="btn btn--ghost btn--sm" type="button">
+              <span>How to Play</span>
+            </button>
+            <button id="btnSettings" class="btn btn--ghost btn--sm" type="button">
+              <span>Settings</span>
+            </button>
+            <button id="btnCredits" class="btn btn--ghost btn--sm" type="button">
+              <span>Credits</span>
+            </button>
+          </div>
         </div>
 
         <p class="title-card__footnote">Shortcuts: <strong>Z</strong> Undo &middot; <strong>R</strong> Restart &middot; <strong>M</strong> Mute &middot; <strong>Esc</strong> Pause</p>
@@ -243,6 +251,93 @@
 
         <div class="panel__footer">
           <button id="btnCloseHowTo" class="btn btn--primary" type="button">Got It</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Modal: Settings -->
+    <section id="modalSettings" class="overlay overlay--modal" data-modal="settings" aria-label="Settings" aria-modal="true" role="dialog" hidden>
+      <div class="panel panel--compact">
+        <div class="panel__header">
+          <h2 class="panel__title">Settings</h2>
+          <p class="panel__subtitle">Customize audio, atmosphere &amp; progress</p>
+        </div>
+
+        <div class="settings-list">
+          <div class="setting-row">
+            <div class="setting-row__info">
+              <span class="setting-row__label">Sound Effects</span>
+              <span class="setting-row__desc">Metallic chimes &amp; lock audio</span>
+            </div>
+            <button id="toggleSound" class="switch" type="button" role="switch" aria-checked="true" aria-label="Toggle sound effects">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-row__info">
+              <span class="setting-row__label">Floating Keys &amp; Particles</span>
+              <span class="setting-row__desc">Animated vault backdrop</span>
+            </div>
+            <button id="toggleParticles" class="switch" type="button" role="switch" aria-checked="true" aria-label="Toggle animated background particles">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-row__info">
+              <span class="setting-row__label">Puzzle Hints</span>
+              <span class="setting-row__desc">Show clue bar during levels</span>
+            </div>
+            <button id="toggleHints" class="switch" type="button" role="switch" aria-checked="true" aria-label="Toggle puzzle hints">
+              <span class="switch__thumb"></span>
+            </button>
+          </div>
+
+          <div class="setting-row setting-row--danger">
+            <div class="setting-row__info">
+              <span class="setting-row__label">Saved Progress</span>
+              <span class="setting-row__desc">Clear unlocked levels &amp; stars</span>
+            </div>
+            <button id="btnResetProgress" class="btn btn--danger-sm" type="button">Reset</button>
+          </div>
+        </div>
+
+        <div class="panel__footer">
+          <button id="btnCloseSettings" class="btn btn--primary" type="button">Done</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Modal: Credits -->
+    <section id="modalCredits" class="overlay overlay--modal" data-modal="credits" aria-label="Credits" aria-modal="true" role="dialog" hidden>
+      <div class="panel panel--compact">
+        <div class="panel__header">
+          <h2 class="panel__title">Credits</h2>
+          <p class="panel__subtitle">Crafted for The Cipher Vault</p>
+        </div>
+
+        <div class="credits-list">
+          <div class="credit-item">
+            <span class="credit-item__role">Game Design &amp; Direction</span>
+            <span class="credit-item__value">Key Chain — The Cipher Vault</span>
+          </div>
+          <div class="credit-item">
+            <span class="credit-item__role">2D Engine &amp; Rendering</span>
+            <span class="credit-item__value">Pure HTML5 Canvas &amp; Vanilla ES6+</span>
+          </div>
+          <div class="credit-item">
+            <span class="credit-item__role">Procedural Soundscape</span>
+            <span class="credit-item__value">Web Audio API Synthesizer</span>
+          </div>
+          <div class="credit-item">
+            <span class="credit-item__role">Visual Identity</span>
+            <span class="credit-item__value">Obsidian Vault &amp; Burnished Brass</span>
+          </div>
+        </div>
+
+        <div class="panel__footer">
+          <button id="btnCloseCredits" class="btn btn--primary" type="button">Close</button>
         </div>
       </div>
     </section>

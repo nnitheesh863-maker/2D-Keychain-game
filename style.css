@@ -382,6 +382,11 @@ button:focus-visible {
   opacity: 1;
 }
 
+.app.hints-hidden .hint-bar {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
 /* --------------------------------------------------------------------------
    6. Cinematic Overlays, Vault Cards & Modals
    -------------------------------------------------------------------------- */
@@ -532,7 +537,33 @@ button:focus-visible {
   flex-direction: column;
   gap: 11px;
   width: 100%;
-  max-width: 268px;
+  max-width: 296px;
+}
+
+.title-card__subactions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.overlay.is-active .title-card__actions > * {
+  animation: menuItemFadeUp 380ms var(--ease-cinematic) both;
+}
+
+.overlay.is-active .title-card__actions > *:nth-child(1) { animation-delay: 40ms; }
+.overlay.is-active .title-card__actions > *:nth-child(2) { animation-delay: 90ms; }
+.overlay.is-active .title-card__actions > *:nth-child(3) { animation-delay: 140ms; }
+
+@keyframes menuItemFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .title-card__footnote {
@@ -748,6 +779,102 @@ button:focus-visible {
   font-weight: 700;
 }
 
+/* Settings & Credits Lists */
+.settings-list,
+.credits-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+}
+
+.setting-row,
+.credit-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: rgba(0, 0, 0, 0.26);
+  border: 1px solid var(--surface-border-soft);
+}
+
+.setting-row--danger {
+  border-color: rgba(224, 97, 85, 0.22);
+}
+
+.setting-row__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.setting-row__label {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.setting-row__desc {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.switch {
+  position: relative;
+  flex: 0 0 46px;
+  width: 46px;
+  height: 26px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--surface-border-soft);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.switch__thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  transition: transform var(--transition-fast), background-color var(--transition-fast);
+}
+
+.switch[aria-checked="true"] {
+  background: rgba(212, 166, 86, 0.28);
+  border-color: var(--surface-border-bright);
+}
+
+.switch[aria-checked="true"] .switch__thumb {
+  transform: translateX(20px);
+  background: var(--brass-bright);
+  box-shadow: 0 0 10px rgba(247, 217, 146, 0.55);
+}
+
+.credit-item {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.credit-item__role {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--brass);
+}
+
+.credit-item__value {
+  font-family: var(--font-display);
+  font-size: 0.94rem;
+  color: var(--text-primary);
+}
+
 /* --------------------------------------------------------------------------
    8. Attractive Metallic & Smoked-Glass Buttons
    -------------------------------------------------------------------------- */
@@ -770,6 +897,35 @@ button:focus-visible {
   padding: 14px 30px;
   font-size: 1rem;
   letter-spacing: 0.09em;
+}
+
+.btn--sm {
+  padding: 9px 10px;
+  font-size: 0.78rem;
+  letter-spacing: 0.03em;
+  border-radius: var(--radius-sm);
+}
+
+.btn--danger-sm {
+  padding: 7px 14px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  border-radius: var(--radius-sm);
+  color: #ffb3ab;
+  background: rgba(224, 97, 85, 0.14);
+  border: 1px solid rgba(224, 97, 85, 0.36);
+}
+
+.btn--danger-sm:hover {
+  background: rgba(224, 97, 85, 0.28);
+  border-color: rgba(224, 97, 85, 0.65);
+  color: #ffffff;
+}
+
+.btn--danger-sm.is-confirm {
+  background: var(--coral);
+  border-color: #ffb3ab;
+  color: #180807;
 }
 
 .btn--primary {

@@ -639,6 +639,127 @@
   }
 
   /* ------------------------------------------------------------------------
+     8b. PlayerCharacter (Playable Vault Explorer with Physics & Collision)
+     ------------------------------------------------------------------------ */
+  class PlayerCharacter {
+    constructor() {
+      this.x = 0;
+      this.y = 0;
+      this.vx = 0;
+      this.vy = 0;
+      this.radius = 16;
+      this.speed = 235;
+      this.facingX = 0;
+      this.facingY = 1;
+      this.walkPhase = 0;
+      this.idlePhase = 0;
+      this.isMoving = false;
+      this.nearbyNode = -1;
+      this.initialized = false;
+    }
+
+    spawn(bounds, obstacles, nodeRadius) {
+      this.radius = Utils.clamp(nodeRadius * 0.42, 13, 20);
+      this.vx = 0;
+      this.vy = 0;
+      this.facingX = 0;
+      this.facingY = -1;
+      this.isMoving = false;
+      this.x = bounds.w * 0.5;
+      this.y = Math.max(bounds.minY, bounds.maxY - this.radius - 14);
+      this.initialized = true;
+      this._resolveCollisions(bounds, obstacles, nodeRadius);
+    }
+
+    update(dt, inputVec, bounds, obstacles, nodeRadius) {
+      if (!this.initialized) return;
+      this.radius = Utils.clamp(nodeRadius * 0.42, 13, 20);
+
+      let ix = inputVec.x;
+      let iy = inputVec.y;
+      const mag = Math.hypot(ix, iy);
+      if (mag > 0) {
+        ix /= mag;
+        iy /= mag;
+      }
+
+      const targetVx = ix * this.speed;
+      const targetVy = iy * this.speed;
+      const smoothing = 1 - Math.exp(-15 * dt);
+      this.vx = Utils.lerp(this.vx, targetVx, smoothing);
+      this.vy = Utils.lerp(this.vy, targetVy, smoothing);
+
+      if (Math.hypot(this.vx, this.vy) < 2 && mag === 0) {
+        this.vx = 0;
+        this.vy = 0;
+      }
+
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+
+      this._resolveCollisions(bounds, obstacles, nodeRadius);
+
+      const speedNow = Math.hypot(this.vx, this.vy);
+      this.isMoving = speedNow > 14;
+
+      if (mag > 0) {
+        const turnSmooth = 1 - Math.exp(-14 * dt);
+        this.facingX = Utils.lerp(this.facingX, ix, turnSmooth);
+        this.facingY = Utils.lerp(this.facingY, iy, turnSmooth);
+        const fLen = Math.hypot(this.facingX, this.facingY) || 1;
+        this.facingX /= fLen;
+        this.facingY /= fLen;
+      }
+
+      if (this.isMoving) {
+        this.walkPhase += dt * (speedNow / this.speed) * 11;
+      } else {
+        this.idlePhase += dt * 3.1;
+      }
+
+      // Detect nearest ring within interaction reach
+      this.nearbyNode = -1;
+      let bestDist = nodeRadius * 0.92 + this.radius + 22;
+      for (let i = 0; i < obstacles.length; i++) {
+        const d = Utils.dist(this.x, this.y, obstacles[i].x, obstacles[i].y);
+        if (d < bestDist) {
+          bestDist = d;
+          this.nearbyNode = i;
+        }
+      }
+    }
+
+    _resolveCollisions(bounds, obstacles, nodeRadius) {
+      const obstacleR = nodeRadius * 0.92;
+      const minSep = obstacleR + this.radius + 2;
+
+      // Two iterative passes prevent corner/multi-ring jitter
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = 0; i < obstacles.length; i++) {
+          const ob = obstacles[i];
+          const dx = this.x - ob.x;
+          const dy = this.y - ob.y;
+          const d = Math.hypot(dx, dy);
+
+          if (d < minSep) {
+            if (d > 0.0001) {
+              const overlap = minSep - d;
+              this.x += (dx / d) * overlap;
+              this.y += (dy / d) * overlap;
+            } else {
+              this.y += minSep;
+            }
+          }
+        }
+
+        // Clamp strictly inside playable arena boundaries
+        this.x = Utils.clamp(this.x, bounds.minX + this.radius, bounds.maxX - this.radius);
+        this.y = Utils.clamp(this.y, bounds.minY + this.radius, bounds.maxY - this.radius);
+      }
+    }
+  }
+
+  /* ------------------------------------------------------------------------
      9. Renderer (High-DPI Canvas 2D)
      ------------------------------------------------------------------------ */
   class Renderer {
@@ -733,6 +854,19 @@
       );
     }
 
+    getArenaBounds() {
+      const margin = 14;
+      const bottomMargin = 46; // Keep clear of bottom hint bar
+      return {
+        minX: margin,
+        maxX: Math.max(margin + 60, this.width - margin),
+        minY: margin,
+        maxY: Math.max(margin + 60, this.height - bottomMargin),
+        w: this.width,
+        h: this.height
+      };
+    }
+
     syncNodePositions(level) {
       const { x, y, w, h } = this.boardRect;
       this.nodePositions = level.nodes.map((node) => ({
@@ -783,6 +917,11 @@
 
       // Draw keys (stationary, sliding, and dragged on top)
       this._drawKeys(ctx, state);
+
+      // Draw playable Vault Explorer character
+      if (state.player && state.player.initialized && !state.isMenuScreen) {
+        this._drawPlayer(ctx, state.player, state.heldKeyId);
+      }
     }
 
     _drawAmbientBackdrop(ctx, isMenuScreen = false) {
@@ -1203,6 +1342,102 @@
       ctx.fill();
       ctx.restore();
     }
+
+    _drawPlayer(ctx, player, heldKeyId) {
+      const r = player.radius;
+      const bob = player.isMoving
+        ? Math.abs(Math.sin(player.walkPhase)) * -3.5
+        : Math.sin(player.idlePhase) * 1.8;
+      const leanX = player.isMoving ? player.facingX * 2.2 : 0;
+      const leanY = player.isMoving ? player.facingY * 1.5 : 0;
+
+      ctx.save();
+      ctx.translate(player.x, player.y);
+
+      // Soft brass lantern aura on the arena floor
+      const aura = ctx.createRadialGradient(0, 2, 2, 0, 2, r * 2.3);
+      aura.addColorStop(0, 'rgba(247, 217, 146, 0.24)');
+      aura.addColorStop(1, 'rgba(247, 217, 146, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 2, r * 2.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Ground shadow (scales slightly with walk bob)
+      const shadowScale = 1 - Math.abs(bob) * 0.03;
+      ctx.beginPath();
+      ctx.ellipse(0, r * 0.85, r * 0.86 * shadowScale, r * 0.36 * shadowScale, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+      ctx.fill();
+
+      // Apply idle/walk bob & directional lean
+      ctx.translate(leanX, bob + leanY);
+
+      // Subtle directional facing indicator ring on floor
+      const faceAngle = Math.atan2(player.facingY, player.facingX);
+      ctx.save();
+      ctx.rotate(faceAngle);
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.16, -0.55, 0.55);
+      ctx.strokeStyle = 'rgba(247, 217, 146, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.restore();
+
+      // Explorer cloak / body
+      const cloakGrad = ctx.createLinearGradient(-r, -r, r, r);
+      cloakGrad.addColorStop(0, '#2a4d5c');
+      cloakGrad.addColorStop(0.55, '#172b38');
+      cloakGrad.addColorStop(1, '#0d1721');
+
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fillStyle = cloakGrad;
+      ctx.fill();
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = '#d4a656';
+      ctx.stroke();
+
+      // Inner hood / brass collar rim
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.06, r * 0.68, 0, Math.PI * 2);
+      ctx.fillStyle = '#0c121b';
+      ctx.fill();
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = 'rgba(247, 217, 146, 0.42)';
+      ctx.stroke();
+
+      // Directional glowing visor eyes
+      const eyeOffsetX = player.facingX * (r * 0.28);
+      const eyeOffsetY = player.facingY * (r * 0.24) - r * 0.04;
+      const perpX = -player.facingY * (r * 0.2);
+      const perpY = player.facingX * (r * 0.2);
+
+      ctx.fillStyle = '#fae2a5';
+      ctx.shadowColor = 'rgba(247, 217, 146, 0.85)';
+      ctx.shadowBlur = 7;
+
+      ctx.beginPath();
+      ctx.arc(eyeOffsetX + perpX, eyeOffsetY + perpY, r * 0.13, 0, Math.PI * 2);
+      ctx.arc(eyeOffsetX - perpX, eyeOffsetY - perpY, r * 0.13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Held-key gem badge on satchel if a key is currently selected
+      if (heldKeyId && KEY_STYLES[heldKeyId]) {
+        const style = KEY_STYLES[heldKeyId];
+        ctx.beginPath();
+        ctx.arc(r * 0.72, -r * 0.62, r * 0.3, 0, Math.PI * 2);
+        ctx.fillStyle = style.light;
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = '#0c121b';
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -1215,17 +1450,22 @@
       this.activePointerId = null;
       this.startPos = null;
       this.dragging = false;
+      this.keysDown = new Set();
 
       this._onPointerDown = this._onPointerDown.bind(this);
       this._onPointerMove = this._onPointerMove.bind(this);
       this._onPointerUp = this._onPointerUp.bind(this);
       this._onKeyDown = this._onKeyDown.bind(this);
+      this._onKeyUp = this._onKeyUp.bind(this);
+      this._onBlur = this._onBlur.bind(this);
 
       canvas.addEventListener('pointerdown', this._onPointerDown);
       window.addEventListener('pointermove', this._onPointerMove);
       window.addEventListener('pointerup', this._onPointerUp);
       window.addEventListener('pointercancel', this._onPointerUp);
       window.addEventListener('keydown', this._onKeyDown);
+      window.addEventListener('keyup', this._onKeyUp);
+      window.addEventListener('blur', this._onBlur);
     }
 
     _getCanvasPoint(ev) {
@@ -1269,9 +1509,33 @@
     }
 
     _onKeyDown(ev) {
-      if (ev.repeat) return;
       const key = ev.key.toLowerCase();
+      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) {
+        if (this.cb.shouldPreventDefault && this.cb.shouldPreventDefault(key)) {
+          ev.preventDefault();
+        }
+      }
+      this.keysDown.add(key);
+      if (ev.repeat) return;
       this.cb.onKeyDown(key, ev);
+    }
+
+    _onKeyUp(ev) {
+      this.keysDown.delete(ev.key.toLowerCase());
+    }
+
+    _onBlur() {
+      this.keysDown.clear();
+    }
+
+    getMovementVector() {
+      let x = 0;
+      let y = 0;
+      if (this.keysDown.has('w') || this.keysDown.has('arrowup')) y -= 1;
+      if (this.keysDown.has('s') || this.keysDown.has('arrowdown')) y += 1;
+      if (this.keysDown.has('a') || this.keysDown.has('arrowleft')) x -= 1;
+      if (this.keysDown.has('d') || this.keysDown.has('arrowright')) x += 1;
+      return { x, y };
     }
   }
 
@@ -1588,6 +1852,7 @@
       this.sound = new SoundEngine(this.storage.isMuted());
       this.particles = new ParticleSystem();
       this.engine = new PuzzleEngine(LEVELS);
+      this.player = new PlayerCharacter();
       this.canvas = document.getElementById('gameCanvas');
       this.stage = document.getElementById('stage');
       this.renderer = new Renderer(this.canvas, this.particles);
@@ -1634,6 +1899,14 @@
     _handleResize() {
       const rect = this.stage.getBoundingClientRect();
       this.renderer.resize(rect.width, rect.height);
+      this.renderer.syncNodePositions(this.engine.level);
+      if (this.player.initialized) {
+        this.player._resolveCollisions(
+          this.renderer.getArenaBounds(),
+          this.renderer.nodePositions,
+          this.renderer.nodeRadius
+        );
+      }
     }
 
     _goTo(screen) {
@@ -1680,6 +1953,12 @@
       this.elapsedSeconds = 0;
       this.lastDisplayedSec = 0;
       this._clearSelection();
+      this.renderer.syncNodePositions(this.engine.level);
+      this.player.spawn(
+        this.renderer.getArenaBounds(),
+        this.renderer.nodePositions,
+        this.renderer.nodeRadius
+      );
       this.ui.updateHUD(this.engine, this.storage.getScore());
       this.ui.updateTimer(0);
       this._goTo('playing');
@@ -1864,7 +2143,8 @@
         onPointerDrag: (x, y, isDragging) => this._handlePointerDrag(x, y, isDragging),
         onPointerHover: (x, y) => this._handlePointerHover(x, y),
         onPointerUp: (x, y, wasDragging) => this._handlePointerUp(x, y, wasDragging),
-        onKeyDown: (key) => this._handleKeyDown(key)
+        onKeyDown: (key) => this._handleKeyDown(key),
+        shouldPreventDefault: () => this.screen === 'playing' && !this.ui.getOpenModal()
       });
     }
 
@@ -2031,9 +2311,30 @@
       if (this.screen === 'playing') {
         if (key === 'r') this.restartLevel();
         if (key === 'z') this.undoMove();
+        if (key === 'e' || key === ' ') this._interactWithNearbyRing();
       } else if (this.screen === 'title' && (key === 'enter' || key === ' ')) {
         this.sound.unlock();
         this.startLevel(this.storage.getUnlockedIndex());
+      }
+    }
+
+    _interactWithNearbyRing() {
+      if (this.engine.completed) return;
+      const idx = this.player.nearbyNode;
+      if (idx === -1) return;
+      this.sound.unlock();
+
+      if (this.selectedNode !== -1 && this.engine.canMove(this.selectedNode, idx)) {
+        this._executeMove(this.selectedNode, idx);
+        return;
+      }
+
+      if (this.engine.keys[idx]) {
+        this.selectedNode = idx;
+        this.sound.pickup();
+        this.ui.updateArenaPanel(this.engine, this.selectedNode, (i) => this._selectKeyFromInventory(i));
+      } else if (this.selectedNode !== -1) {
+        this.sound.invalid();
       }
     }
 
@@ -2056,6 +2357,17 @@
           this.lastDisplayedSec = wholeSec;
           this.ui.updateTimer(wholeSec);
         }
+
+        this.renderer.syncNodePositions(this.engine.level);
+        this.player.update(
+          dt,
+          this.input.getMovementVector(),
+          this.renderer.getArenaBounds(),
+          this.renderer.nodePositions,
+          this.renderer.nodeRadius
+        );
+      } else if (this.player.initialized && !this.engine.completed) {
+        this.player.idlePhase += dt * 2.4;
       }
 
       this.particles.update(dt);
@@ -2076,6 +2388,8 @@
         dragPos: this.dragPos,
         slideAnim: this.slideAnim,
         validTargetSet,
+        player: this.player,
+        heldKeyId: this.selectedNode !== -1 ? this.engine.keys[this.selectedNode] : null,
         particlesEnabled: this.storage.areParticlesEnabled(),
         isMenuScreen: this.screen !== 'playing'
       });

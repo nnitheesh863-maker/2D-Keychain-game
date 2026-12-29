@@ -533,10 +533,11 @@
       this.spawnTile = { r: 1, c: 1 };
       this.exitTile = { r: 1, c: 1 };
       this.plates = [];       // [{ r, c }]
-      this.keysOnFloor = [];  // [{ id, r, c, collected }]
+      this.keysOnFloor = [];  // [{ uid, id, r, c, collected, used }]
       this.gates = [];        // [{ id, r, c, unlocked }]
-      this.crates = [];       // [{ r, c, animFromR, animFromC, animT }]
+      this.crates = [];       // [{ r, c, drawR, drawC }]
       this.collectedKeys = new Set();
+      this.collectedKeyUids = new Set();
       this.activeKeyId = null;
       this.platesActive = false;
       this.moves = 0;
@@ -558,12 +559,14 @@
       this.gates = [];
       this.crates = [];
       this.collectedKeys = new Set();
+      this.collectedKeyUids = new Set();
       this.activeKeyId = null;
       this.platesActive = false;
       this.moves = 0;
       this.history = [];
       this.completed = false;
 
+      let keySeq = 0;
       for (let r = 0; r < this.rows; r++) {
         const rowArr = [];
         for (let c = 0; c < this.cols; c++) {
@@ -577,7 +580,15 @@
             if (ch === 'P') {
               this.spawnTile = { r, c };
             } else if (KEY_BY_CHAR[ch]) {
-              this.keysOnFloor.push({ id: KEY_BY_CHAR[ch], r, c, collected: false });
+              keySeq += 1;
+              this.keysOnFloor.push({
+                uid: `${this.level.id}-key-${keySeq}-${ch}`,
+                id: KEY_BY_CHAR[ch],
+                r,
+                c,
+                collected: false,
+                used: false
+              });
             } else if (GATE_BY_CHAR[ch]) {
               this.gates.push({ id: GATE_BY_CHAR[ch], r, c, unlocked: false });
             } else if (ch === 'B') {
@@ -601,6 +612,7 @@
         playerTile: { ...playerTile },
         moves: this.moves,
         collectedKeys: Array.from(this.collectedKeys),
+        collectedKeyUids: Array.from(this.collectedKeyUids),
         activeKeyId: this.activeKeyId,
         keysOnFloor: this.keysOnFloor.map((k) => ({ ...k })),
         gates: this.gates.map((g) => ({ ...g })),
@@ -618,6 +630,7 @@
       const snap = this.history.pop();
       this.moves = snap.moves;
       this.collectedKeys = new Set(snap.collectedKeys);
+      this.collectedKeyUids = new Set(snap.collectedKeyUids || []);
       this.activeKeyId = snap.activeKeyId;
       this.keysOnFloor = snap.keysOnFloor.map((k) => ({ ...k }));
       this.gates = snap.gates.map((g) => ({ ...g }));
@@ -711,6 +724,8 @@
       this.pushHistory(playerTile);
       gate.unlocked = true;
       this.moves += 1;
+      const keyObj = this.keysOnFloor.find((k) => k.id === gate.id && k.collected && !k.used);
+      if (keyObj) keyObj.used = true;
       if (this.activeKeyId === gate.id) {
         this.activeKeyId = null;
       }
@@ -719,9 +734,12 @@
 
     collectKeyAt(r, c, playerTile) {
       const keyObj = this.getKeyAt(r, c);
-      if (!keyObj) return null;
+      if (!keyObj || keyObj.collected || this.collectedKeyUids.has(keyObj.uid)) {
+        return null;
+      }
       this.pushHistory(playerTile);
       keyObj.collected = true;
+      this.collectedKeyUids.add(keyObj.uid);
       this.collectedKeys.add(keyObj.id);
       this.activeKeyId = keyObj.id;
       return keyObj;
@@ -863,7 +881,17 @@
         }
       }
 
-      // Check tile-entry events (step count, collectible keys, pressure plates, exit)
+      // Check proximity pickup for any uncollected key on the floor
+      for (const k of engine.keysOnFloor) {
+        if (k.collected) continue;
+        const kx = layout.originX + (k.c + 0.5) * layout.tileSize;
+        const ky = layout.originY + (k.r + 0.5) * layout.tileSize;
+        if (Utils.dist(this.x, this.y, kx, ky) <= this.radius + layout.tileSize * 0.28) {
+          callbacks.onKeyTouch(k.r, k.c);
+        }
+      }
+
+      // Check tile-entry events (step count, pressure plates, exit)
       const nowTile = this.getTile(layout);
       if (nowTile.r !== this.lastTile.r || nowTile.c !== this.lastTile.c) {
         this.lastTile = nowTile;
@@ -1762,7 +1790,7 @@
       this.hud.timer.textContent = Utils.formatTime(seconds);
     }
 
-    updateArenaPanel(engine, onSelectActiveKey) {
+    updateArenaPanel(engine, onSelectActiveKey, justCollectedUid = null) {
       const { matched, totalTargets } = engine.getMatchProgress();
       const isUnlocked = engine.isExitUnlocked();
 
@@ -1790,28 +1818,32 @@
       });
 
       // 2. Key Collection & Inventory
-      this.arena.invCount.textContent = `${engine.collectedKeys.size}/${engine.keysOnFloor.length}`;
+      this.arena.invCount.textContent = `${engine.collectedKeyUids.size}/${engine.keysOnFloor.length}`;
       this.arena.invList.innerHTML = '';
 
       engine.keysOnFloor.forEach((k) => {
         const style = KEY_STYLES[k.id];
-        const gate = engine.gates.find((g) => g.id === k.id);
-        const gateOpened = gate ? gate.unlocked : false;
-        const isHeld = engine.collectedKeys.has(k.id) && !gateOpened;
-        const isSelected = engine.activeKeyId === k.id;
+        const gateOpened = k.used;
+        const isHeld = k.collected && !gateOpened;
+        const isSelected = engine.activeKeyId === k.id && isHeld;
+        const justCollected = justCollectedUid === k.uid;
 
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = `inv-key${gateOpened ? ' is-locked' : ''}${isSelected ? ' is-selected' : ''}`;
+        btn.dataset.keyUid = k.uid;
+        btn.className = `inv-key${gateOpened ? ' is-locked' : isHeld ? ' is-collected' : ''}${isSelected ? ' is-selected' : ''}${justCollected ? ' is-just-collected' : ''}`;
         btn.setAttribute('role', 'listitem');
+        btn.disabled = !isHeld;
         btn.innerHTML = `
           <span class="inv-key__swatch" style="background: linear-gradient(135deg, ${style.light}, ${style.mid}); box-shadow: 0 0 8px ${style.glow};">${style.glyph}</span>
           <span class="inv-key__info">
             <span class="inv-key__name">${style.label} Key</span>
-            <span class="inv-key__state">${gateOpened ? 'Used ✓' : isHeld ? 'In Bag' : 'In Arena'}</span>
+            <span class="inv-key__state">${gateOpened ? 'Used ✓' : isHeld ? 'Collected ✓' : 'In Arena'}</span>
           </span>
         `;
-        btn.addEventListener('click', () => onSelectActiveKey(k.id));
+        if (isHeld) {
+          btn.addEventListener('click', () => onSelectActiveKey(k.id));
+        }
         this.arena.invList.appendChild(btn);
       });
 
@@ -2217,6 +2249,26 @@
       }
     }
 
+    _collectKeyAtPosition(r, c) {
+      if (this.engine.completed) return null;
+      const tile = this.player.getTile(this.renderer.layout);
+      const collected = this.engine.collectKeyAt(r, c, tile);
+      if (!collected) return null;
+
+      const style = KEY_STYLES[collected.id];
+      const layout = this.renderer.layout;
+      const px = layout.originX + (c + 0.5) * layout.tileSize;
+      const py = layout.originY + (r + 0.5) * layout.tileSize;
+
+      this.sound.pickup();
+      this.particles.spawnBurst(px, py, style.light, 16);
+      this.particles.spawnRipple(px, py, style.mid, layout.tileSize * 0.9);
+      this.ui.showToast(`${style.label} Key collected!`);
+      this.ui.updateHUD(this.engine, this.storage.getScore());
+      this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id), collected.uid);
+      return collected;
+    }
+
     _onTileStep(tile) {
       if (this.engine.completed) return;
       this.engine.moves += 1;
@@ -2226,20 +2278,11 @@
         this.sound.plate();
       }
 
-      const collected = this.engine.collectKeyAt(tile.r, tile.c, tile);
-      if (collected) {
-        const style = KEY_STYLES[collected.id];
-        const layout = this.renderer.layout;
-        const px = layout.originX + (tile.c + 0.5) * layout.tileSize;
-        const py = layout.originY + (tile.r + 0.5) * layout.tileSize;
-        this.sound.pickup();
-        this.particles.spawnBurst(px, py, style.light, 16);
-        this.particles.spawnRipple(px, py, style.mid, layout.tileSize * 0.9);
-        this.ui.showToast(`${style.label} Key collected!`);
+      const collected = this._collectKeyAtPosition(tile.r, tile.c);
+      if (!collected) {
+        this.ui.updateHUD(this.engine, this.storage.getScore());
+        this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
       }
-
-      this.ui.updateHUD(this.engine, this.storage.getScore());
-      this.ui.updateArenaPanel(this.engine, (id) => this._selectInventoryKey(id));
 
       // Check exit arrival
       if (
@@ -2303,6 +2346,7 @@
 
         const moveVec = this.input.getMovementVector(this.player.x, this.player.y);
         this.player.update(dt, moveVec, layout, this.engine, {
+          onKeyTouch: (r, c) => this._collectKeyAtPosition(r, c),
           onTileStep: (tile) => this._onTileStep(tile),
           onCratePushed: (res) => {
             this.sound.push();

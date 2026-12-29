@@ -565,6 +565,26 @@ button:focus-visible {
   box-shadow: 0 0 12px rgba(212, 166, 86, 0.2);
 }
 
+.inv-key.is-collected {
+  border-color: rgba(212, 166, 86, 0.42);
+  background: rgba(212, 166, 86, 0.1);
+}
+
+.inv-key.is-collected .inv-key__state {
+  color: var(--brass-bright);
+  font-weight: 600;
+}
+
+.inv-key.is-just-collected {
+  animation: invKeyPop 420ms var(--ease-cinematic);
+}
+
+@keyframes invKeyPop {
+  0% { transform: scale(0.92); box-shadow: 0 0 0 rgba(247, 217, 146, 0); }
+  50% { transform: scale(1.06); box-shadow: 0 0 18px rgba(247, 217, 146, 0.48); }
+  100% { transform: scale(1); box-shadow: 0 0 0 rgba(247, 217, 146, 0); }
+}
+
 .inv-key.is-locked {
   border-color: rgba(79, 209, 157, 0.42);
   background: rgba(79, 209, 157, 0.08);

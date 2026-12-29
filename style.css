@@ -1,0 +1,776 @@
+/* ==========================================================================
+   KEY CHAIN — 2D Puzzle Game Stylesheet
+   Pure CSS3 foundation with design tokens, responsive layout & polish
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Design Tokens / Custom Properties
+   -------------------------------------------------------------------------- */
+:root {
+  /* Palette: Slate Velvet & Brushed Brass */
+  --bg-deep: #0e131d;
+  --bg-mid: #161d2b;
+  --bg-glow: #1f2b42;
+  --surface: rgba(22, 29, 43, 0.88);
+  --surface-elevated: rgba(28, 37, 54, 0.94);
+  --surface-border: rgba(232, 185, 91, 0.22);
+  --surface-border-soft: rgba(255, 255, 255, 0.08);
+
+  /* Brand & Accents */
+  --brass: #e8b95b;
+  --brass-bright: #f8dfa2;
+  --brass-deep: #a97824;
+  --teal: #3ec6b8;
+  --coral: #ee6f5e;
+  --violet: #9e7ff2;
+  --success: #4dd29b;
+
+  /* Text */
+  --text-primary: #f4f1ea;
+  --text-secondary: #a8b2c4;
+  --text-muted: #727f96;
+
+  /* Typography */
+  --font-sans: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+
+  /* Radii */
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 22px;
+  --radius-pill: 999px;
+
+  /* Shadows */
+  --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 14px 36px rgba(0, 0, 0, 0.45);
+  --shadow-glow: 0 0 28px rgba(232, 185, 91, 0.22);
+
+  /* Layout */
+  --hud-height: 64px;
+  --transition-fast: 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  --transition-med: 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* --------------------------------------------------------------------------
+   2. Reset & Base Typography
+   -------------------------------------------------------------------------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg-deep);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+button {
+  font-family: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.38;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--brass-bright);
+  outline-offset: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   3. App Shell & Ambient Backdrop
+   -------------------------------------------------------------------------- */
+.app {
+  position: relative;
+  display: grid;
+  grid-template-rows: var(--hud-height) 1fr;
+  width: 100%;
+  height: 100dvh;
+  background:
+    radial-gradient(900px 620px at 50% 42%, var(--bg-glow) 0%, var(--bg-mid) 52%, var(--bg-deep) 100%);
+  overflow: hidden;
+}
+
+/* Subtle architectural grid texture */
+.app::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(rgba(232, 185, 91, 0.08) 1px, transparent 1px);
+  background-size: 28px 28px;
+  opacity: 0.5;
+  z-index: 0;
+}
+
+/* Hide HUD chrome slightly on title screen while keeping layout stable */
+.app[data-screen="title"] .hud {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-10px);
+}
+
+/* --------------------------------------------------------------------------
+   4. HUD Bar & Icon Buttons
+   -------------------------------------------------------------------------- */
+.hud {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 max(16px, env(safe-area-inset-left));
+  background: linear-gradient(to bottom, rgba(14, 19, 29, 0.86), rgba(14, 19, 29, 0.42));
+  border-bottom: 1px solid var(--surface-border-soft);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  transition: opacity var(--transition-med), transform var(--transition-med);
+}
+
+.hud__group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 6px 6px;
+  border-radius: var(--radius-sm);
+  color: var(--brass);
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.brand-btn:hover {
+  background-color: rgba(232, 185, 91, 0.1);
+  color: var(--brass-bright);
+}
+
+.brand-btn__icon {
+  width: 24px;
+  height: 24px;
+}
+
+.brand-btn__text {
+  font-size: 0.86rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.level-chip {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--surface-border-soft);
+}
+
+.level-chip__num {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--brass);
+}
+
+.level-chip__name {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 58px;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--surface-border-soft);
+}
+
+.stat__label {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+}
+
+.stat__value {
+  font-size: 0.96rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.stat--par .stat__value {
+  color: var(--brass);
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--surface-border-soft);
+  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: rgba(232, 185, 91, 0.14);
+  border-color: var(--surface-border);
+  color: var(--brass-bright);
+  transform: translateY(-1px);
+}
+
+.icon-btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.icon-btn svg {
+  width: 19px;
+  height: 19px;
+}
+
+/* Sound button icon toggling */
+#btnMute .icon-sound-off {
+  display: none;
+}
+
+#btnMute[aria-pressed="true"] {
+  color: var(--coral);
+}
+
+#btnMute[aria-pressed="true"] .icon-sound-on {
+  display: none;
+}
+
+#btnMute[aria-pressed="true"] .icon-sound-off {
+  display: block;
+}
+
+/* --------------------------------------------------------------------------
+   5. Canvas Stage & Responsive Framing
+   -------------------------------------------------------------------------- */
+.stage {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: default;
+}
+
+/* Bottom contextual hint cue */
+.hint-bar {
+  position: absolute;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 16px;
+  border-radius: var(--radius-pill);
+  background: rgba(14, 19, 29, 0.72);
+  border: 1px solid var(--surface-border-soft);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+  white-space: nowrap;
+  max-width: calc(100% - 32px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  opacity: 0;
+  transition: opacity var(--transition-med);
+}
+
+.app[data-screen="playing"] .hint-bar {
+  opacity: 1;
+}
+
+/* --------------------------------------------------------------------------
+   6. Overlays, Cards & Modals
+   -------------------------------------------------------------------------- */
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(10, 14, 22, 0.56);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--transition-med);
+}
+
+.overlay[data-overlay="title"] {
+  background: radial-gradient(640px 440px at 50% 48%, rgba(14, 19, 29, 0.34), rgba(10, 14, 22, 0.74));
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+.overlay--modal {
+  z-index: 30;
+  background: rgba(8, 11, 18, 0.72);
+}
+
+.overlay.is-active {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.overlay[hidden] {
+  display: none;
+}
+
+.title-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  max-width: 440px;
+  width: 100%;
+  padding: 36px 32px 28px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--surface-border);
+  box-shadow: var(--shadow-md), var(--shadow-glow);
+  transform: translateY(10px) scale(0.98);
+  transition: transform var(--transition-med);
+}
+
+.overlay.is-active .title-card,
+.overlay.is-active .panel {
+  transform: translateY(0) scale(1);
+}
+
+.title-emblem {
+  width: 96px;
+  height: 52px;
+  margin-bottom: 14px;
+  filter: drop-shadow(0 6px 14px rgba(232, 185, 91, 0.28));
+}
+
+.title-card__heading {
+  font-size: clamp(2.1rem, 6vw, 2.85rem);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--brass-bright);
+  text-shadow: 0 2px 18px rgba(232, 185, 91, 0.25);
+  margin-bottom: 8px;
+}
+
+.title-card__tagline {
+  font-size: 0.96rem;
+  color: var(--text-secondary);
+  max-width: 320px;
+  margin-bottom: 26px;
+}
+
+.title-card__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 260px;
+}
+
+.title-card__footnote {
+  margin-top: 22px;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+}
+
+.title-card__footnote strong {
+  color: var(--text-secondary);
+}
+
+.panel {
+  width: 100%;
+  max-width: 540px;
+  padding: 28px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-elevated);
+  border: 1px solid var(--surface-border);
+  box-shadow: var(--shadow-md);
+  transform: translateY(12px) scale(0.98);
+  transition: transform var(--transition-med);
+}
+
+.panel--compact {
+  max-width: 380px;
+  text-align: center;
+}
+
+.panel__header {
+  text-align: center;
+  margin-bottom: 22px;
+}
+
+.panel__title {
+  font-size: 1.55rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--text-primary);
+}
+
+.panel__subtitle {
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+  margin-top: 4px;
+}
+
+.panel__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.panel__footer {
+  display: flex;
+  justify-content: center;
+  margin-top: 22px;
+}
+
+/* --------------------------------------------------------------------------
+   7. Level Select Grid, Badges & Stars
+   -------------------------------------------------------------------------- */
+.level-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  gap: 12px;
+}
+
+.level-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 16px 12px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--surface-border-soft);
+  text-align: center;
+  transition: transform var(--transition-fast), border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.level-card:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: var(--brass);
+  background: rgba(232, 185, 91, 0.1);
+}
+
+.level-card.is-complete {
+  border-color: rgba(77, 210, 155, 0.4);
+}
+
+.level-card__num {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: var(--brass-bright);
+}
+
+.level-card__name {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.level-card__meta {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.level-card__stars {
+  display: flex;
+  gap: 3px;
+  font-size: 0.9rem;
+}
+
+.star-glyph {
+  color: rgba(255, 255, 255, 0.16);
+}
+
+.star-glyph.is-earned {
+  color: var(--brass);
+  text-shadow: 0 0 10px rgba(232, 185, 91, 0.55);
+}
+
+.badge {
+  display: inline-block;
+  margin-bottom: 8px;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  background: rgba(77, 210, 155, 0.16);
+  border: 1px solid rgba(77, 210, 155, 0.42);
+  color: var(--success);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+
+.stars-row {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
+  font-size: 1.9rem;
+}
+
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.summary-item {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 8px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--surface-border-soft);
+}
+
+.summary-item__label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+}
+
+.summary-item__value {
+  margin-top: 4px;
+  font-size: 1.25rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+/* How to Play list */
+.howto-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  text-align: left;
+}
+
+.howto-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+.howto-list strong {
+  color: var(--text-primary);
+}
+
+.howto-step {
+  flex: 0 0 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(232, 185, 91, 0.18);
+  border: 1px solid var(--surface-border);
+  color: var(--brass-bright);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+/* --------------------------------------------------------------------------
+   8. Buttons
+   -------------------------------------------------------------------------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 22px;
+  border-radius: var(--radius-md);
+  font-size: 0.94rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.btn--lg {
+  padding: 14px 28px;
+  font-size: 1.02rem;
+}
+
+.btn--primary {
+  color: #1a1408;
+  background: linear-gradient(135deg, var(--brass-bright) 0%, var(--brass) 65%, #d19b3e 100%);
+  box-shadow: 0 8px 20px rgba(232, 185, 91, 0.28);
+}
+
+.btn--primary:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 26px rgba(232, 185, 91, 0.36);
+}
+
+.btn--primary:active {
+  transform: translateY(0);
+}
+
+.btn--secondary {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--surface-border-soft);
+}
+
+.btn--secondary:hover {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: var(--surface-border);
+  transform: translateY(-1px);
+}
+
+.btn--ghost {
+  color: var(--text-secondary);
+  background: transparent;
+}
+
+.btn--ghost:hover {
+  color: var(--brass-bright);
+  background: rgba(232, 185, 91, 0.08);
+}
+
+/* --------------------------------------------------------------------------
+   9. Toast Notifications
+   -------------------------------------------------------------------------- */
+.toast {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translate(-50%, -14px);
+  padding: 8px 18px;
+  border-radius: var(--radius-pill);
+  background: rgba(18, 24, 36, 0.92);
+  border: 1px solid var(--surface-border);
+  box-shadow: var(--shadow-sm);
+  color: var(--brass-bright);
+  font-size: 0.84rem;
+  font-weight: 600;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--transition-fast), transform var(--transition-fast);
+  z-index: 15;
+}
+
+.toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* --------------------------------------------------------------------------
+   10. Responsive Breakpoints & Reduced Motion
+   -------------------------------------------------------------------------- */
+@media (max-width: 720px) {
+  :root {
+    --hud-height: 58px;
+  }
+
+  .brand-btn__text,
+  .level-chip__name {
+    display: none;
+  }
+
+  .stat {
+    min-width: 48px;
+    padding: 3px 7px;
+  }
+
+  .stat__value {
+    font-size: 0.86rem;
+  }
+
+  .icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .hud__group {
+    gap: 6px;
+  }
+
+  .hint-bar {
+    font-size: 0.72rem;
+    padding: 6px 12px;
+  }
+
+  .title-card,
+  .panel {
+    padding: 24px 20px;
+  }
+}
+
+@media (max-width: 440px) {
+  .stat--par {
+    display: none;
+  }
+
+  .level-chip {
+    padding: 4px 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

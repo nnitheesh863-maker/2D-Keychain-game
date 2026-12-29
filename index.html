@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#10151f">
+  <meta name="description" content="Key Chain — a tactile 2D puzzle game built with pure HTML, CSS, and JavaScript.">
+  <title>Key Chain — 2D Puzzle Game</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23121826'/%3E%3Ccircle cx='24' cy='32' r='12' fill='none' stroke='%23e8b95b' stroke-width='6'/%3E%3Crect x='34' y='29' width='20' height='6' rx='3' fill='%23e8b95b'/%3E%3Crect x='43' y='35' width='4' height='7' rx='1.5' fill='%23e8b95b'/%3E%3Crect x='49' y='35' width='4' height='5' rx='1.5' fill='%23e8b95b'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Application Root: state controlled via data-screen attribute -->
+  <div id="app" class="app" data-screen="title">
+
+    <!-- Top Heads-Up Display -->
+    <header id="hud" class="hud" aria-label="Game status and controls">
+      <div class="hud__group hud__group--brand">
+        <button id="btnHome" class="brand-btn" type="button" title="Main Menu" aria-label="Return to Main Menu">
+          <svg class="brand-btn__icon" viewBox="0 0 28 28" aria-hidden="true">
+            <circle cx="10.5" cy="14" r="6" fill="none" stroke="currentColor" stroke-width="2.6"/>
+            <path d="M16.2 14h8.3M20.5 14v3.8M23.5 14v2.6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+          </svg>
+          <span class="brand-btn__text">KEY CHAIN</span>
+        </button>
+
+        <div class="level-chip" aria-live="polite">
+          <span id="hudLevelNum" class="level-chip__num">LVL 1</span>
+          <span id="hudLevelName" class="level-chip__name">First Link</span>
+        </div>
+      </div>
+
+      <div class="hud__group hud__group--stats">
+        <div class="stat" title="Keys locked onto matching rings">
+          <span class="stat__label">LOCKED</span>
+          <span id="hudMatched" class="stat__value">0/1</span>
+        </div>
+        <div class="stat" title="Moves used this level">
+          <span class="stat__label">MOVES</span>
+          <span id="hudMoves" class="stat__value">0</span>
+        </div>
+        <div class="stat stat--par" title="Target moves for 3 stars">
+          <span class="stat__label">PAR</span>
+          <span id="hudPar" class="stat__value">2</span>
+        </div>
+      </div>
+
+      <div class="hud__group hud__group--actions">
+        <button id="btnUndo" class="icon-btn" type="button" title="Undo Move (Z)" aria-label="Undo last move" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 14L4 9l5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M20 20v-7a4 4 0 0 0-4-4H4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <button id="btnRestart" class="icon-btn" type="button" title="Restart Level (R)" aria-label="Restart level">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M3 3v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <button id="btnLevels" class="icon-btn" type="button" title="Level Select" aria-label="Open level select">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="4" y="4" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/>
+            <rect x="14" y="4" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/>
+            <rect x="4" y="14" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/>
+            <rect x="14" y="14" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/>
+          </svg>
+        </button>
+        <button id="btnMute" class="icon-btn" type="button" title="Toggle Sound (M)" aria-label="Toggle sound" aria-pressed="false">
+          <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M11 5L6 9H2v6h4l5 4V5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          <svg class="icon-sound-off" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M11 5L6 9H2v6h4l5 4V5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M22 9l-6 6M16 9l6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <button id="btnPause" class="icon-btn" type="button" title="Pause (Esc)" aria-label="Pause game">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/>
+            <rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Interactive Canvas Stage -->
+    <main id="stage" class="stage">
+      <canvas id="gameCanvas" class="canvas" aria-label="Key Chain puzzle board" role="img">
+        Your browser does not support HTML5 Canvas. Please use a modern browser to play Key Chain.
+      </canvas>
+
+      <!-- Floating Feedback Toast -->
+      <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+
+      <!-- Subtle Gameplay Cue -->
+      <div id="hintBar" class="hint-bar" aria-live="polite">
+        Drag or tap a key to slide it along a chain into an empty ring.
+      </div>
+    </main>
+
+    <!-- Overlay: Title / Main Menu -->
+    <section id="screenTitle" class="overlay is-active" data-overlay="title" aria-label="Main Menu">
+      <div class="title-card">
+        <div class="title-emblem" aria-hidden="true">
+          <svg viewBox="0 0 96 52">
+            <defs>
+              <linearGradient id="brassGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#f7d688"/>
+                <stop offset="50%" stop-color="#d69c3e"/>
+                <stop offset="100%" stop-color="#9e6c1f"/>
+              </linearGradient>
+            </defs>
+            <circle cx="26" cy="26" r="17" fill="none" stroke="url(#brassGrad)" stroke-width="6.5"/>
+            <circle cx="26" cy="26" r="8" fill="none" stroke="#f7d688" stroke-opacity="0.35" stroke-width="1.5"/>
+            <path d="M42 26h44" stroke="url(#brassGrad)" stroke-width="7" stroke-linecap="round"/>
+            <path d="M65 26v13M74 26v9M82 26v12" stroke="url(#brassGrad)" stroke-width="5.5" stroke-linecap="round"/>
+          </svg>
+        </div>
+
+        <h1 class="title-card__heading">KEY CHAIN</h1>
+        <p class="title-card__tagline">Slide every key along the links to unlock its matching ring.</p>
+
+        <div class="title-card__actions">
+          <button id="btnPlay" class="btn btn--primary btn--lg" type="button">
+            <span>Play</span>
+          </button>
+          <button id="btnTitleLevels" class="btn btn--secondary" type="button">
+            <span>Select Level</span>
+          </button>
+          <button id="btnHowTo" class="btn btn--ghost" type="button">
+            <span>How to Play</span>
+          </button>
+        </div>
+
+        <p class="title-card__footnote">Shortcuts: <strong>Z</strong> Undo &middot; <strong>R</strong> Restart &middot; <strong>M</strong> Mute &middot; <strong>Esc</strong> Pause</p>
+      </div>
+    </section>
+
+    <!-- Overlay: Level Select -->
+    <section id="screenLevels" class="overlay" data-overlay="levels" aria-label="Level Select" hidden>
+      <div class="panel">
+        <div class="panel__header">
+          <h2 class="panel__title">Select Level</h2>
+          <p class="panel__subtitle">Choose a puzzle ring to unlock</p>
+        </div>
+        <div id="levelGrid" class="level-grid" role="list">
+          <!-- Populated dynamically by script.js -->
+        </div>
+        <div class="panel__footer">
+          <button id="btnLevelsBack" class="btn btn--secondary" type="button">Back</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Overlay: Pause -->
+    <section id="screenPaused" class="overlay" data-overlay="paused" aria-label="Game Paused" hidden>
+      <div class="panel panel--compact">
+        <div class="panel__header">
+          <h2 class="panel__title">Paused</h2>
+          <p class="panel__subtitle">Take a breath — your links are safe.</p>
+        </div>
+        <div class="panel__actions">
+          <button id="btnResume" class="btn btn--primary" type="button">Resume</button>
+          <button id="btnPauseRestart" class="btn btn--secondary" type="button">Restart Level</button>
+          <button id="btnPauseLevels" class="btn btn--secondary" type="button">Select Level</button>
+          <button id="btnPauseTitle" class="btn btn--ghost" type="button">Main Menu</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Overlay: Level Complete -->
+    <section id="screenComplete" class="overlay" data-overlay="complete" aria-label="Level Complete" hidden>
+      <div class="panel panel--compact">
+        <div class="panel__header">
+          <span id="completeBadge" class="badge">UNLOCKED</span>
+          <h2 id="completeLevelTitle" class="panel__title">First Link</h2>
+          <div id="completeStars" class="stars-row" aria-label="Stars earned">
+            <!-- Populated dynamically by script.js -->
+          </div>
+        </div>
+
+        <div class="summary-grid">
+          <div class="summary-item">
+            <span class="summary-item__label">Moves</span>
+            <span id="completeMoves" class="summary-item__value">0</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-item__label">Par</span>
+            <span id="completePar" class="summary-item__value">0</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-item__label">Best</span>
+            <span id="completeBest" class="summary-item__value">0</span>
+          </div>
+        </div>
+
+        <div class="panel__actions">
+          <button id="btnNextLevel" class="btn btn--primary" type="button">Next Level</button>
+          <button id="btnReplay" class="btn btn--secondary" type="button">Replay</button>
+          <button id="btnCompleteLevels" class="btn btn--ghost" type="button">All Levels</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Modal: How to Play -->
+    <section id="modalHowTo" class="overlay overlay--modal" data-modal="howto" aria-label="How to Play" aria-modal="true" role="dialog" hidden>
+      <div class="panel panel--compact">
+        <div class="panel__header">
+          <h2 class="panel__title">How to Play</h2>
+          <p class="panel__subtitle">Master the links in three simple steps</p>
+        </div>
+
+        <ul class="howto-list">
+          <li>
+            <span class="howto-step">1</span>
+            <span><strong>Slide keys along chains.</strong> Tap a key to highlight connected empty rings, or drag it straight onto one.</span>
+          </li>
+          <li>
+            <span class="howto-step">2</span>
+            <span><strong>Match color &amp; emblem.</strong> Each colored lock ring accepts the key with the same color and symbol.</span>
+          </li>
+          <li>
+            <span class="howto-step">3</span>
+            <span><strong>Beat par for 3 stars.</strong> Use empty rings as passing lanes to unlock the board in as few moves as possible.</span>
+          </li>
+        </ul>
+
+        <div class="panel__footer">
+          <button id="btnCloseHowTo" class="btn btn--primary" type="button">Got It</button>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script src="script.js" defer></script>
+</body>
+</html>

@@ -1,14 +1,18 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#07090e">
-  <meta name="description" content="Key Chain — a mysterious escape-room 2D puzzle game built with pure HTML, CSS, and JavaScript.">
+  <meta name="description"
+    content="Key Chain — a mysterious escape-room 2D puzzle game built with pure HTML, CSS, and JavaScript.">
   <title>Key Chain — 2D Puzzle Game</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23121826'/%3E%3Ccircle cx='24' cy='32' r='12' fill='none' stroke='%23e8b95b' stroke-width='6'/%3E%3Crect x='34' y='29' width='20' height='6' rx='3' fill='%23e8b95b'/%3E%3Crect x='43' y='35' width='4' height='7' rx='1.5' fill='%23e8b95b'/%3E%3Crect x='49' y='35' width='4' height='5' rx='1.5' fill='%23e8b95b'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23121826'/%3E%3Ccircle cx='24' cy='32' r='12' fill='none' stroke='%23e8b95b' stroke-width='6'/%3E%3Crect x='34' y='29' width='20' height='6' rx='3' fill='%23e8b95b'/%3E%3Crect x='43' y='35' width='4' height='7' rx='1.5' fill='%23e8b95b'/%3E%3Crect x='49' y='35' width='4' height='5' rx='1.5' fill='%23e8b95b'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
   <!-- Application Root: state controlled via data-screen attribute -->
   <div id="app" class="app" data-screen="title">
@@ -22,8 +26,9 @@
       <div class="hud__group hud__group--brand">
         <button id="btnHome" class="brand-btn" type="button" title="Main Menu" aria-label="Return to Main Menu">
           <svg class="brand-btn__icon" viewBox="0 0 28 28" aria-hidden="true">
-            <circle cx="10.5" cy="14" r="6" fill="none" stroke="currentColor" stroke-width="2.6"/>
-            <path d="M16.2 14h8.3M20.5 14v3.8M23.5 14v2.6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+            <circle cx="10.5" cy="14" r="6" fill="none" stroke="currentColor" stroke-width="2.6" />
+            <path d="M16.2 14h8.3M20.5 14v3.8M23.5 14v2.6" fill="none" stroke="currentColor" stroke-width="2.5"
+              stroke-linecap="round" />
           </svg>
           <span class="brand-btn__text">KEY CHAIN</span>
         </button>
@@ -69,38 +74,46 @@
       <div class="hud__group hud__group--actions">
         <button id="btnUndo" class="icon-btn" type="button" title="Undo Move (Z)" aria-label="Undo last move" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M9 14L4 9l5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M20 20v-7a4 4 0 0 0-4-4H4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M9 14L4 9l5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              stroke-linejoin="round" />
+            <path d="M20 20v-7a4 4 0 0 0-4-4H4" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </button>
         <button id="btnRestart" class="icon-btn" type="button" title="Restart Level (R)" aria-label="Restart level">
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M3 3v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M3 3v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              stroke-linejoin="round" />
           </svg>
         </button>
         <button id="btnLevels" class="icon-btn" type="button" title="Level Select" aria-label="Open level select">
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="4" y="4" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/>
-            <rect x="14" y="4" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/>
-            <rect x="4" y="14" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/>
-            <rect x="14" y="14" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/>
+            <rect x="4" y="4" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="2" />
+            <rect x="14" y="4" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="2" />
+            <rect x="4" y="14" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="2" />
+            <rect x="14" y="14" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="2" />
           </svg>
         </button>
-        <button id="btnMute" class="icon-btn" type="button" title="Toggle Sound (M)" aria-label="Toggle sound" aria-pressed="false">
+        <button id="btnMute" class="icon-btn" type="button" title="Toggle Sound (M)" aria-label="Toggle sound"
+          aria-pressed="false">
           <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M11 5L6 9H2v6h4l5 4V5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
-            <path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <path d="M11 5L6 9H2v6h4l5 4V5z" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linejoin="round" />
+            <path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" />
           </svg>
           <svg class="icon-sound-off" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M11 5L6 9H2v6h4l5 4V5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
-            <path d="M22 9l-6 6M16 9l6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <path d="M11 5L6 9H2v6h4l5 4V5z" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linejoin="round" />
+            <path d="M22 9l-6 6M16 9l6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
           </svg>
         </button>
         <button id="btnPause" class="icon-btn" type="button" title="Pause (Esc)" aria-label="Pause game">
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/>
-            <rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/>
+            <rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" />
+            <rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" />
           </svg>
         </button>
       </div>
@@ -133,10 +146,10 @@
           <div class="exit-gate__body">
             <div class="exit-door" aria-hidden="true">
               <svg viewBox="0 0 64 56">
-                <path d="M12 52V24a20 20 0 0 1 40 0v28" fill="none" stroke="currentColor" stroke-width="2.6"/>
-                <rect x="8" y="50" width="48" height="4" rx="2" fill="currentColor" opacity="0.45"/>
-                <circle cx="32" cy="28" r="7" fill="none" stroke="currentColor" stroke-width="2.2"/>
-                <path d="M32 35v8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+                <path d="M12 52V24a20 20 0 0 1 40 0v28" fill="none" stroke="currentColor" stroke-width="2.6" />
+                <rect x="8" y="50" width="48" height="4" rx="2" fill="currentColor" opacity="0.45" />
+                <circle cx="32" cy="28" r="7" fill="none" stroke="currentColor" stroke-width="2.2" />
+                <path d="M32 35v8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
               </svg>
             </div>
             <div class="exit-gate__info">
@@ -183,23 +196,25 @@
           <svg viewBox="0 0 120 64">
             <defs>
               <linearGradient id="brassGrad" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="#fae1a5"/>
-                <stop offset="45%" stop-color="#c9953c"/>
-                <stop offset="100%" stop-color="#6e4b16"/>
+                <stop offset="0%" stop-color="#fae1a5" />
+                <stop offset="45%" stop-color="#c9953c" />
+                <stop offset="100%" stop-color="#6e4b16" />
               </linearGradient>
               <linearGradient id="brassHighlight" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#fff0c9" stop-opacity="0.75"/>
-                <stop offset="100%" stop-color="#c9953c" stop-opacity="0"/>
+                <stop offset="0%" stop-color="#fff0c9" stop-opacity="0.75" />
+                <stop offset="100%" stop-color="#c9953c" stop-opacity="0" />
               </linearGradient>
             </defs>
             <!-- Ornate keyhole / astrolabe halo -->
-            <circle cx="34" cy="32" r="26" fill="none" stroke="url(#brassGrad)" stroke-opacity="0.28" stroke-width="1" stroke-dasharray="3 4"/>
-            <circle cx="34" cy="32" r="18" fill="none" stroke="url(#brassGrad)" stroke-width="6.5"/>
-            <circle cx="34" cy="32" r="10" fill="none" stroke="url(#brassHighlight)" stroke-width="1.5"/>
-            <circle cx="34" cy="32" r="3.2" fill="url(#brassGrad)"/>
+            <circle cx="34" cy="32" r="26" fill="none" stroke="url(#brassGrad)" stroke-opacity="0.28" stroke-width="1"
+              stroke-dasharray="3 4" />
+            <circle cx="34" cy="32" r="18" fill="none" stroke="url(#brassGrad)" stroke-width="6.5" />
+            <circle cx="34" cy="32" r="10" fill="none" stroke="url(#brassHighlight)" stroke-width="1.5" />
+            <circle cx="34" cy="32" r="3.2" fill="url(#brassGrad)" />
             <!-- Key blade & intricate wards -->
-            <path d="M51 32h53" stroke="url(#brassGrad)" stroke-width="6.5" stroke-linecap="round"/>
-            <path d="M76 32v14M85 32v9M94 32v13M101 32v7" stroke="url(#brassGrad)" stroke-width="4.8" stroke-linecap="round"/>
+            <path d="M51 32h53" stroke="url(#brassGrad)" stroke-width="6.5" stroke-linecap="round" />
+            <path d="M76 32v14M85 32v9M94 32v13M101 32v7" stroke="url(#brassGrad)" stroke-width="4.8"
+              stroke-linecap="round" />
           </svg>
         </div>
 
@@ -228,7 +243,8 @@
           </div>
         </div>
 
-        <p class="title-card__footnote"><strong>WASD / Arrows</strong> Move &middot; <strong>E / Space</strong> Interact &middot; <strong>Z</strong> Undo &middot; <strong>R</strong> Restart</p>
+        <p class="title-card__footnote"><strong>WASD / Arrows</strong> Move &middot; <strong>E / Space</strong> Interact
+          &middot; <strong>Z</strong> Undo &middot; <strong>R</strong> Restart</p>
       </div>
     </section>
 
@@ -299,7 +315,8 @@
     </section>
 
     <!-- Modal: How to Play -->
-    <section id="modalHowTo" class="overlay overlay--modal" data-modal="howto" aria-label="How to Play" aria-modal="true" role="dialog" hidden>
+    <section id="modalHowTo" class="overlay overlay--modal" data-modal="howto" aria-label="How to Play"
+      aria-modal="true" role="dialog" hidden>
       <div class="panel panel--compact">
         <div class="panel__header">
           <h2 class="panel__title">How to Play</h2>
@@ -309,15 +326,18 @@
         <ul class="howto-list">
           <li>
             <span class="howto-step">1</span>
-            <span><strong>Navigate the chamber.</strong> Move with <strong>WASD</strong> / <strong>Arrow keys</strong> (or tap &amp; hold on touch) through pathways and around stone walls.</span>
+            <span><strong>Navigate the chamber.</strong> Move with <strong>WASD</strong> / <strong>Arrow keys</strong>
+              (or tap &amp; hold on touch) through pathways and around stone walls.</span>
           </li>
           <li>
             <span class="howto-step">2</span>
-            <span><strong>Use crates &amp; switches.</strong> Push brass crates (<strong>B</strong>) onto pressure plates to lower red mechanical barriers.</span>
+            <span><strong>Use crates &amp; switches.</strong> Push brass crates (<strong>B</strong>) onto pressure
+              plates to lower red mechanical barriers.</span>
           </li>
           <li>
             <span class="howto-step">3</span>
-            <span><strong>Collect keys &amp; unseal the exit.</strong> Pick up each relic key, unlock its matching color gate, and step into the glowing exit portal.</span>
+            <span><strong>Collect keys &amp; unseal the exit.</strong> Pick up each relic key, unlock its matching color
+              gate, and step into the glowing exit portal.</span>
           </li>
         </ul>
 
@@ -328,7 +348,8 @@
     </section>
 
     <!-- Modal: Settings -->
-    <section id="modalSettings" class="overlay overlay--modal" data-modal="settings" aria-label="Settings" aria-modal="true" role="dialog" hidden>
+    <section id="modalSettings" class="overlay overlay--modal" data-modal="settings" aria-label="Settings"
+      aria-modal="true" role="dialog" hidden>
       <div class="panel panel--compact">
         <div class="panel__header">
           <h2 class="panel__title">Settings</h2>
@@ -341,7 +362,8 @@
               <span class="setting-row__label">Sound Effects</span>
               <span class="setting-row__desc">Metallic chimes &amp; lock audio</span>
             </div>
-            <button id="toggleSound" class="switch" type="button" role="switch" aria-checked="true" aria-label="Toggle sound effects">
+            <button id="toggleSound" class="switch" type="button" role="switch" aria-checked="true"
+              aria-label="Toggle sound effects">
               <span class="switch__thumb"></span>
             </button>
           </div>
@@ -351,7 +373,8 @@
               <span class="setting-row__label">Floating Keys &amp; Particles</span>
               <span class="setting-row__desc">Animated vault backdrop</span>
             </div>
-            <button id="toggleParticles" class="switch" type="button" role="switch" aria-checked="true" aria-label="Toggle animated background particles">
+            <button id="toggleParticles" class="switch" type="button" role="switch" aria-checked="true"
+              aria-label="Toggle animated background particles">
               <span class="switch__thumb"></span>
             </button>
           </div>
@@ -361,7 +384,8 @@
               <span class="setting-row__label">Puzzle Hints</span>
               <span class="setting-row__desc">Show clue bar during levels</span>
             </div>
-            <button id="toggleHints" class="switch" type="button" role="switch" aria-checked="true" aria-label="Toggle puzzle hints">
+            <button id="toggleHints" class="switch" type="button" role="switch" aria-checked="true"
+              aria-label="Toggle puzzle hints">
               <span class="switch__thumb"></span>
             </button>
           </div>
@@ -382,7 +406,8 @@
     </section>
 
     <!-- Modal: Credits -->
-    <section id="modalCredits" class="overlay overlay--modal" data-modal="credits" aria-label="Credits" aria-modal="true" role="dialog" hidden>
+    <section id="modalCredits" class="overlay overlay--modal" data-modal="credits" aria-label="Credits"
+      aria-modal="true" role="dialog" hidden>
       <div class="panel panel--compact">
         <div class="panel__header">
           <h2 class="panel__title">Credits</h2>
@@ -418,4 +443,5 @@
 
   <script src="script.js" defer></script>
 </body>
+
 </html>

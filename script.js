@@ -630,7 +630,7 @@
     {
       id: 'lvl-2',
       name: 'Chamber of Seals',
-      par: 46,
+      par: 60,
       hint: 'Collect Gold, push crate onto (^), time Ember Traps (H), avoid Shock Pillars (*), unlock Teal & Coral.',
       keyDependencies: {
         teal: ['gold'],
@@ -3054,6 +3054,12 @@
       } else if (this.screen === 'title' && (key === 'enter' || key === ' ')) {
         this.sound.unlock();
         this.startLevel(this.storage.getUnlockedIndex());
+      } else if (this.screen === 'complete' && key === 'enter') {
+        this.sound.unlock();
+        this.sound.click();
+        this.startLevel((this.engine.levelIndex + 1) % LEVELS.length);
+      } else if (this.screen === 'failed' && (key === 'enter' || key === 'r')) {
+        this.restartLevel();
       }
     }
 

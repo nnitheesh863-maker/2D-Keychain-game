@@ -274,7 +274,7 @@
         <div class="panel__actions">
           <button id="btnResume" class="btn btn--primary" type="button">Resume</button>
           <button id="btnPauseRestart" class="btn btn--secondary" type="button">Restart Level</button>
-          <button id="btnPauseLevels" class="btn btn--secondary" type="button">Select Level</button>
+          <button id="btnPauseSettings" class="btn btn--secondary" type="button">Settings</button>
           <button id="btnPauseTitle" class="btn btn--ghost" type="button">Main Menu</button>
         </div>
       </div>
@@ -357,34 +357,44 @@
         </div>
 
         <div class="settings-list">
+          <div class="setting-row setting-row--volume">
+            <div class="setting-row__info">
+              <span class="setting-row__label">Music Volume</span>
+              <span id="musicVolumeValue" class="setting-row__desc">65%</span>
+            </div>
+            <input id="rangeMusicVolume" class="volume-slider" type="range" min="0" max="100" value="65"
+              aria-label="Music Volume">
+          </div>
+
           <div class="setting-row">
             <div class="setting-row__info">
-              <span class="setting-row__label">Audio &amp; Music</span>
-              <span class="setting-row__desc">Ambient vault score &amp; SFX</span>
+              <span class="setting-row__label">Sound Effects</span>
+              <span class="setting-row__desc">Keys, gates, footsteps &amp; chimes</span>
             </div>
             <button id="toggleSound" class="switch" type="button" role="switch" aria-checked="true"
-              aria-label="Toggle audio and music">
+              aria-label="Toggle sound effects">
               <span class="switch__thumb"></span>
             </button>
           </div>
 
-          <div class="setting-row setting-row--volume">
+          <div class="setting-row">
             <div class="setting-row__info">
-              <span class="setting-row__label">Master Volume</span>
-              <span id="volumeValue" class="setting-row__desc">75%</span>
+              <span class="setting-row__label">Animations &amp; Particles</span>
+              <span class="setting-row__desc">Floating keys, dust &amp; transitions</span>
             </div>
-            <input id="rangeVolume" class="volume-slider" type="range" min="0" max="100" value="75"
-              aria-label="Master Volume">
+            <button id="toggleParticles" class="switch" type="button" role="switch" aria-checked="true"
+              aria-label="Toggle animations and particles">
+              <span class="switch__thumb"></span>
+            </button>
           </div>
 
           <div class="setting-row">
             <div class="setting-row__info">
-              <span class="setting-row__label">Floating Keys &amp; Particles</span>
-              <span class="setting-row__desc">Animated vault backdrop</span>
+              <span class="setting-row__label">Gameplay Controls</span>
+              <span class="setting-row__desc">Keyboard movement scheme</span>
             </div>
-            <button id="toggleParticles" class="switch" type="button" role="switch" aria-checked="true"
-              aria-label="Toggle animated background particles">
-              <span class="switch__thumb"></span>
+            <button id="btnControlScheme" class="control-pill" type="button" aria-label="Cycle gameplay control scheme">
+              WASD + Arrows
             </button>
           </div>
 

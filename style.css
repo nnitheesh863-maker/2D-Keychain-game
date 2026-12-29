@@ -1289,6 +1289,34 @@ button:focus-visible {
   box-shadow: 0 0 10px rgba(247, 217, 146, 0.5);
 }
 
+.control-pill {
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(212, 166, 86, 0.14);
+  border: 1px solid var(--surface-border);
+  color: var(--brass-bright);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.control-pill:hover {
+  background: rgba(212, 166, 86, 0.24);
+  border-color: var(--surface-border-bright);
+}
+
+.app.reduce-motion .vault-astrolabe {
+  animation: none;
+}
+
+.app.reduce-motion *,
+.app.reduce-motion *::before,
+.app.reduce-motion *::after {
+  transition-duration: 0.01ms !important;
+}
+
 .credit-item {
   flex-direction: column;
   align-items: flex-start;

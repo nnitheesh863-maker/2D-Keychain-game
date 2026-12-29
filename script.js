@@ -87,9 +87,11 @@
         unlockedIndex: 0,
         totalScore: 0,
         muted: false,
-        volume: 0.75,
+        sfxEnabled: true,
+        musicVolume: 0.65,
         particlesEnabled: true,
         hintsEnabled: true,
+        controlScheme: 'both',
         records: {}
       };
     }
@@ -126,12 +128,30 @@
       this._save();
     }
 
-    getVolume() {
-      return typeof this.data.volume === 'number' ? Utils.clamp(this.data.volume, 0, 1) : 0.75;
+    isSfxEnabled() {
+      return this.data.sfxEnabled !== false;
     }
 
-    setVolume(vol) {
-      this.data.volume = Utils.clamp(vol, 0, 1);
+    setSfxEnabled(enabled) {
+      this.data.sfxEnabled = Boolean(enabled);
+      this._save();
+    }
+
+    getMusicVolume() {
+      return typeof this.data.musicVolume === 'number' ? Utils.clamp(this.data.musicVolume, 0, 1) : 0.65;
+    }
+
+    setMusicVolume(vol) {
+      this.data.musicVolume = Utils.clamp(vol, 0, 1);
+      this._save();
+    }
+
+    getControlScheme() {
+      return ['both', 'wasd', 'arrows'].includes(this.data.controlScheme) ? this.data.controlScheme : 'both';
+    }
+
+    setControlScheme(scheme) {
+      this.data.controlScheme = scheme;
       this._save();
     }
 
@@ -201,9 +221,10 @@
      4. SoundEngine (Web Audio API: Ambient Vault Music + Procedural SFX)
      ------------------------------------------------------------------------ */
   class SoundEngine {
-    constructor(muted = false, volume = 0.75) {
+    constructor(muted = false, musicVolume = 0.65, sfxEnabled = true) {
       this.muted = muted;
-      this.volume = Utils.clamp(volume, 0, 1);
+      this.musicVolume = Utils.clamp(musicVolume, 0, 1);
+      this.sfxEnabled = Boolean(sfxEnabled);
       this.ctx = null;
       this.masterGain = null;
       this.sfxGain = null;
@@ -229,9 +250,9 @@
         this.sfxGain = this.ctx.createGain();
         this.musicGain = this.ctx.createGain();
 
-        this.masterGain.gain.value = this.muted ? 0 : this.volume;
-        this.sfxGain.gain.value = 0.9;
-        this.musicGain.gain.value = 0.28;
+        this.masterGain.gain.value = this.muted ? 0 : 1;
+        this.sfxGain.gain.value = this.sfxEnabled ? 0.9 : 0;
+        this.musicGain.gain.value = this.musicVolume * 0.42;
 
         this.sfxGain.connect(this.masterGain);
         this.musicGain.connect(this.masterGain);
@@ -243,20 +264,33 @@
       }
     }
 
-    _syncMasterGain() {
-      if (!this.ctx || !this.masterGain) return;
-      const target = this.muted ? 0 : this.volume;
-      this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.03);
+    _syncGains() {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      if (this.masterGain) {
+        this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 1, now, 0.03);
+      }
+      if (this.sfxGain) {
+        this.sfxGain.gain.setTargetAtTime(this.sfxEnabled ? 0.9 : 0, now, 0.03);
+      }
+      if (this.musicGain) {
+        this.musicGain.gain.setTargetAtTime(this.musicVolume * 0.42, now, 0.03);
+      }
     }
 
     setMuted(muted) {
       this.muted = Boolean(muted);
-      this._syncMasterGain();
+      this._syncGains();
     }
 
-    setVolume(vol) {
-      this.volume = Utils.clamp(vol, 0, 1);
-      this._syncMasterGain();
+    setSfxEnabled(enabled) {
+      this.sfxEnabled = Boolean(enabled);
+      this._syncGains();
+    }
+
+    setMusicVolume(vol) {
+      this.musicVolume = Utils.clamp(vol, 0, 1);
+      this._syncGains();
     }
 
     _startMusicLoop() {
@@ -307,7 +341,7 @@
     }
 
     _playTone({ freq, endFreq = null, type = 'triangle', duration = 0.12, gain = 0.12, delay = 0 }) {
-      if (this.muted || this.volume <= 0 || !this.ctx || !this.sfxGain) return;
+      if (this.muted || !this.sfxEnabled || !this.ctx || !this.sfxGain) return;
       const now = this.ctx.currentTime + delay;
       const osc = this.ctx.createOscillator();
       const amp = this.ctx.createGain();
@@ -1368,9 +1402,9 @@
       if (!engine) return;
 
       const layout = this.computeGridLayout(engine.rows, engine.cols);
-      this._updateDoorTransitions(dt, engine);
+      this._updateDoorTransitions(dt, engine, state.animationsEnabled);
       this._drawBoardFrame(ctx, layout);
-      this._drawTiles(ctx, layout, engine);
+      this._drawTiles(ctx, layout, engine, state.hazardTime);
       this._drawCrates(ctx, dt, layout, engine);
       this._drawCollectibleKeys(ctx, layout, engine);
       this.particles.draw(ctx);
@@ -1380,8 +1414,8 @@
       }
     }
 
-    _updateDoorTransitions(dt, engine) {
-      const rate = 1 - Math.exp(-9 * dt);
+    _updateDoorTransitions(dt, engine, animationsEnabled = true) {
+      const rate = animationsEnabled ? 1 - Math.exp(-9 * dt) : 1;
       for (const gate of engine.gates) {
         if (typeof gate.openAnim !== 'number') gate.openAnim = gate.unlocked ? 1 : 0;
         const target = gate.unlocked ? 1 : 0;
@@ -1451,7 +1485,7 @@
       ctx.restore();
     }
 
-    _drawTiles(ctx, layout, engine) {
+    _drawTiles(ctx, layout, engine, hazardTime = 0) {
       const ts = layout.tileSize;
       const exitUnlocked = engine.isExitUnlocked();
 
@@ -1472,7 +1506,7 @@
           if (cell === '^') {
             this._drawPressurePlate(ctx, x, y, ts, engine.platesActive);
           } else if (cell === 'H') {
-            const phase = engine.getHazardPhase(this.time);
+            const phase = engine.getHazardPhase(hazardTime);
             this._drawHazardTile(ctx, x, y, ts, phase);
           } else if (cell === '*') {
             const shake = this._getTileShakeOffset(r, c);
@@ -2059,6 +2093,7 @@
       this.keysDown = new Set();
       this.pointerDir = null;
       this.activePointerId = null;
+      this.controlScheme = 'both';
 
       this._onPointerDown = this._onPointerDown.bind(this);
       this._onPointerMove = this._onPointerMove.bind(this);
@@ -2123,13 +2158,26 @@
       this.activePointerId = null;
     }
 
+    setControlScheme(scheme) {
+      this.controlScheme = scheme;
+    }
+
+    clearHeldKeys() {
+      this.keysDown.clear();
+      this.pointerDir = null;
+      this.activePointerId = null;
+    }
+
     getMovementVector(playerX, playerY) {
       let x = 0;
       let y = 0;
-      if (this.keysDown.has('w') || this.keysDown.has('arrowup')) y -= 1;
-      if (this.keysDown.has('s') || this.keysDown.has('arrowdown')) y += 1;
-      if (this.keysDown.has('a') || this.keysDown.has('arrowleft')) x -= 1;
-      if (this.keysDown.has('d') || this.keysDown.has('arrowright')) x += 1;
+      const allowWasd = this.controlScheme === 'both' || this.controlScheme === 'wasd';
+      const allowArrows = this.controlScheme === 'both' || this.controlScheme === 'arrows';
+
+      if ((allowWasd && this.keysDown.has('w')) || (allowArrows && this.keysDown.has('arrowup'))) y -= 1;
+      if ((allowWasd && this.keysDown.has('s')) || (allowArrows && this.keysDown.has('arrowdown'))) y += 1;
+      if ((allowWasd && this.keysDown.has('a')) || (allowArrows && this.keysDown.has('arrowleft'))) x -= 1;
+      if ((allowWasd && this.keysDown.has('d')) || (allowArrows && this.keysDown.has('arrowright'))) x += 1;
 
       if (x === 0 && y === 0 && this.pointerDir) {
         const dx = this.pointerDir.x - playerX;
@@ -2164,9 +2212,10 @@
       };
       this.settingsEls = {
         sound: document.getElementById('toggleSound'),
-        volume: document.getElementById('rangeVolume'),
-        volumeVal: document.getElementById('volumeValue'),
+        musicVolume: document.getElementById('rangeMusicVolume'),
+        musicVolumeVal: document.getElementById('musicVolumeValue'),
         particles: document.getElementById('toggleParticles'),
+        controlsBtn: document.getElementById('btnControlScheme'),
         hints: document.getElementById('toggleHints'),
         resetBtn: document.getElementById('btnResetProgress')
       };
@@ -2260,14 +2309,25 @@
       return null;
     }
 
-    syncSettings({ soundEnabled, volume, particlesEnabled, hintsEnabled }) {
-      this.settingsEls.sound.setAttribute('aria-checked', soundEnabled ? 'true' : 'false');
-      if (typeof volume === 'number' && this.settingsEls.volume) {
-        const pct = Math.round(volume * 100);
-        this.settingsEls.volume.value = String(pct);
-        this.settingsEls.volumeVal.textContent = `${pct}%`;
+    syncSettings({ sfxEnabled, musicVolume, particlesEnabled, controlScheme, hintsEnabled }) {
+      this.settingsEls.sound.setAttribute('aria-checked', sfxEnabled ? 'true' : 'false');
+      if (typeof musicVolume === 'number' && this.settingsEls.musicVolume) {
+        const pct = Math.round(musicVolume * 100);
+        this.settingsEls.musicVolume.value = String(pct);
+        this.settingsEls.musicVolumeVal.textContent = `${pct}%`;
       }
       this.settingsEls.particles.setAttribute('aria-checked', particlesEnabled ? 'true' : 'false');
+      this.app.classList.toggle('reduce-motion', !particlesEnabled);
+
+      const labels = {
+        both: 'WASD + Arrows',
+        wasd: 'WASD Only',
+        arrows: 'Arrows Only'
+      };
+      if (this.settingsEls.controlsBtn) {
+        this.settingsEls.controlsBtn.textContent = labels[controlScheme] || 'WASD + Arrows';
+      }
+
       this.settingsEls.hints.setAttribute('aria-checked', hintsEnabled ? 'true' : 'false');
       this.app.classList.toggle('hints-hidden', !hintsEnabled);
     }
@@ -2476,7 +2536,11 @@
   class GameApp {
     constructor() {
       this.storage = new Storage(CONFIG.STORAGE_KEY);
-      this.sound = new SoundEngine(this.storage.isMuted(), this.storage.getVolume());
+      this.sound = new SoundEngine(
+        this.storage.isMuted(),
+        this.storage.getMusicVolume(),
+        this.storage.isSfxEnabled()
+      );
       this.particles = new ParticleSystem();
       this.engine = new PuzzleEngine(LEVELS);
       this.player = new PlayerCharacter();
@@ -2490,6 +2554,7 @@
       this.winTimer = null;
       this.resetConfirmTimer = null;
       this.elapsedSeconds = 0;
+      this.hazardTime = 0;
       this.baseScore = this.storage.getScore();
       this.lastDisplayedSec = -1;
       this.lastBlockedWarnTime = 0;
@@ -2500,6 +2565,7 @@
       this._initInput();
       this._handleResize();
 
+      this.input.setControlScheme(this.storage.getControlScheme());
       this.ui.setMuted(this.storage.isMuted());
       this._syncSettingsUI();
       this.ui.updateHUD(this.engine, this.storage.getScore());
@@ -2530,6 +2596,9 @@
     _goTo(screen) {
       this.previousScreen = this.screen;
       this.screen = screen;
+      if (screen !== 'playing' && this.input) {
+        this.input.clearHeldKeys();
+      }
       this.ui.setScreen(screen);
       if (screen === 'levels') {
         this.ui.buildLevelGrid(LEVELS, this.storage, (idx) => {
@@ -2560,6 +2629,7 @@
       this.engine.loadLevel(index);
       this.particles.clear();
       this.elapsedSeconds = 0;
+      this.hazardTime = 0;
       this.lastDisplayedSec = 0;
       this.baseScore = this.storage.getScore();
 
@@ -2605,24 +2675,46 @@
 
     _syncSettingsUI() {
       this.ui.syncSettings({
-        soundEnabled: !this.storage.isMuted(),
-        volume: this.storage.getVolume(),
+        sfxEnabled: this.storage.isSfxEnabled(),
+        musicVolume: this.storage.getMusicVolume(),
         particlesEnabled: this.storage.areParticlesEnabled(),
+        controlScheme: this.storage.getControlScheme(),
         hintsEnabled: this.storage.areHintsEnabled()
       });
     }
 
-    _setVolume(pct) {
+    _toggleSfx() {
+      this.sound.unlock();
+      const next = !this.storage.isSfxEnabled();
+      this.storage.setSfxEnabled(next);
+      this.sound.setSfxEnabled(next);
+      this._syncSettingsUI();
+      if (next) this.sound.click();
+      this.ui.showToast(next ? 'Sound effects on' : 'Sound effects off');
+    }
+
+    _setMusicVolume(pct) {
       this.sound.unlock();
       const vol = Utils.clamp(pct / 100, 0, 1);
-      this.storage.setVolume(vol);
-      this.sound.setVolume(vol);
+      this.storage.setMusicVolume(vol);
+      this.sound.setMusicVolume(vol);
       if (vol > 0 && this.storage.isMuted()) {
         this.storage.setMuted(false);
         this.sound.setMuted(false);
         this.ui.setMuted(false);
       }
       this._syncSettingsUI();
+    }
+
+    _cycleControlScheme() {
+      this.sound.unlock();
+      const order = ['both', 'wasd', 'arrows'];
+      const cur = this.storage.getControlScheme();
+      const next = order[(order.indexOf(cur) + 1) % order.length];
+      this.storage.setControlScheme(next);
+      this.input.setControlScheme(next);
+      this._syncSettingsUI();
+      this.sound.click();
     }
 
     _toggleParticles() {
@@ -2710,15 +2802,16 @@
         this.sound.click();
         this.ui.setModal('credits', false);
       });
-      on('toggleSound', () => this.toggleMute());
+      on('toggleSound', () => this._toggleSfx());
       on('toggleParticles', () => this._toggleParticles());
+      on('btnControlScheme', () => this._cycleControlScheme());
       on('toggleHints', () => this._toggleHints());
       on('btnResetProgress', () => this._handleResetProgress());
 
-      const volSlider = this.ui.settingsEls.volume;
+      const volSlider = this.ui.settingsEls.musicVolume;
       if (volSlider) {
         volSlider.addEventListener('input', (ev) => {
-          this._setVolume(Number(ev.target.value));
+          this._setMusicVolume(Number(ev.target.value));
         });
       }
 
@@ -2750,9 +2843,11 @@
         this._goTo('playing');
       });
       on('btnPauseRestart', () => this.restartLevel());
-      on('btnPauseLevels', () => {
+      on('btnPauseSettings', () => {
         this.sound.click();
-        this._goTo('levels');
+        this.ui.setResetConfirmState(false);
+        this._syncSettingsUI();
+        this.ui.setModal('settings', true);
       });
       on('btnPauseTitle', () => {
         this.sound.click();
@@ -2928,6 +3023,7 @@
 
       if (this.screen === 'playing' && !this.ui.getOpenModal() && !this.engine.completed) {
         this.elapsedSeconds += dt;
+        this.hazardTime += dt;
         const wholeSec = Math.floor(this.elapsedSeconds);
         if (wholeSec !== this.lastDisplayedSec) {
           this.lastDisplayedSec = wholeSec;
@@ -3014,7 +3110,7 @@
         if (!this.engine.isHazardTile(curTile.r, curTile.c)) {
           this.player.lastSafeTile = curTile;
         } else if (
-          this.engine.getHazardPhase(this.renderer.time) === 'active' &&
+          this.engine.getHazardPhase(this.hazardTime) === 'active' &&
           this.hazardCooldown <= 0
         ) {
           this.hazardCooldown = 0.85;
@@ -3023,15 +3119,19 @@
           this.player.spawnAtTile(this.player.lastSafeTile.r, this.player.lastSafeTile.c, layout);
           this.ui.showToast('Scorched by Ember Trap — cross when dim!');
         }
-      } else if (this.player.initialized && !this.engine.completed) {
+      } else if (this.player.initialized && !this.engine.completed && this.screen === 'playing') {
         this.player.idlePhase += dt * 2.4;
       }
 
-      this.particles.update(dt);
+      if (this.screen !== 'paused') {
+        this.particles.update(dt);
+      }
 
       this.renderer.render(dt, {
         engine: this.engine,
         player: this.player,
+        hazardTime: this.hazardTime,
+        animationsEnabled: this.storage.areParticlesEnabled(),
         particlesEnabled: this.storage.areParticlesEnabled(),
         isMenuScreen: this.screen !== 'playing'
       });
